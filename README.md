@@ -51,7 +51,31 @@ You only need to install once. After that:
 
 <img width="307" height="233" alt="image" src="https://github.com/user-attachments/assets/55aa0922-937b-41c1-bb30-450b2f58749b" />
 
+## Updating
+
+Touchbar Claude doesn't update itself. To get the latest version, go to the project folder and pull the changes:
+```bash
+cd path/to/touchbar-claude
+git pull
+```
+
+Then run the installer again. It rebuilds the app, refreshes the Claude Code hooks and restarts Touchbar Claude:
+```bash
+./install.sh
+```
+
+If you set it up to start at login, use `./install.sh --login` instead.
+
+To hear about new versions, click **Watch → Custom → Releases** at the top of the GitHub page.
+
 ## Uninstall
 ```bash
 ./install.sh --uninstall
 ```
+
+## License
+
+Made by [Janelle Tan](https://github.com/nokzon). Released under the [MIT License](LICENSE).
+If you share or build on this, please keep the copyright notice and link back here.
+
+The MIT License also applies to all earlier versions of this project.
