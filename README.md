@@ -2,6 +2,8 @@
 
 A little Claude guy on your MacBook Touch Bar that shows what Claude Code is doing!
 
+<img width="900" alt="image" src="https://github.com/user-attachments/assets/f6561446-86c8-4908-834e-499452944474" />
+
 <br>
 
 ## What it shows (╭ರ_•́)
