@@ -115,6 +115,7 @@ struct Limits {
 
     private static func own(sessionId: String, details d: SessionDetails, now: Date, dir: URL) -> Limits? {
         let url = dir.appendingPathComponent("\(sessionId).json")
+        let mine = ClaudeAccount.owns(url)   // plan usage from another account (before you switched) doesn't count
         guard let reply = d.lastReply,
               let saved = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
               saved > reply.addingTimeInterval(-10),   // else left over from before the session moved elsewhere
@@ -128,7 +129,7 @@ struct Limits {
         }
         // Replies bring new numbers, so they must be saved after the latest one. The file is also rewritten
         // without new numbers, so their age counts from that reply.
-        if saved >= reply, now.timeIntervalSince(reply) <= freshFor, let rl = o["rate_limits"] as? [String: Any] {
+        if mine, saved >= reply, now.timeIntervalSince(reply) <= freshFor, let rl = o["rate_limits"] as? [String: Any] {
             func window(_ key: String) -> (Double, Double)? {
                 guard let w = rl[key] as? [String: Any], let used = (w["used_percentage"] as? NSNumber)?.doubleValue,
                       let reset = (w["resets_at"] as? NSNumber)?.doubleValue, reset > now.timeIntervalSince1970 else { return nil }

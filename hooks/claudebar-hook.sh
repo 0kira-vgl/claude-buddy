@@ -61,7 +61,10 @@ GIT
     for cf in "$root"/.claude/skills/*/SKILL.md; do [ -f "$cf" ] && { n=${cf%/SKILL.md}; pcmds="$pcmds ${n##*/}"; }; done
     [ "$top" = "$cwd" ] && break
   done
-  printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$transcript" "$cwd" "$app" "$chain" "$project" "$branch" "${pcmds# }" > "$meta/$sid"
+  # Line 8: how Claude Code was started (cli, claude-vscode, claude-desktop...), so the Touch Bar can
+  # leave out terminal-only commands where there's no terminal (the VS Code panel, the Claude app).
+  entry=$(printf '%s' "${CLAUDE_CODE_ENTRYPOINT:-}" | tr -cd 'A-Za-z0-9._-')
+  printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$transcript" "$cwd" "$app" "$chain" "$project" "$branch" "${pcmds# }" "$entry" > "$meta/$sid"
 fi
 
 if [ "$state" = "end" ]; then

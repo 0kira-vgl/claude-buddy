@@ -1,5 +1,56 @@
 import Cocoa
 
+// MARK: - The logged-in Claude account
+
+/// Who is logged in to Claude Code, read from ~/.claude.json (re-read only when that file changes).
+/// Logging out and in with another account changes it, and the Touch Bar follows.
+struct ClaudeAccount: Equatable {
+    var uuid: String, name: String, plan: String
+
+    static var configURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] {
+            let u = URL(fileURLWithPath: dir).appendingPathComponent(".claude.json")
+            if FileManager.default.fileExists(atPath: u.path) { return u }
+        }
+        return home.appendingPathComponent(".claude.json")
+    }
+
+    private static var cache: (stamp: Date?, account: ClaudeAccount?) = (nil, nil)
+    private static let lock = NSLock()
+
+    /// nil when logged out (or Claude Code has never logged in).
+    static func current() -> ClaudeAccount? {
+        lock.lock(); defer { lock.unlock() }
+        let url = configURL
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        if let c = cache.stamp, c == stamp { return cache.account }
+        var a: ClaudeAccount?
+        if let data = try? Data(contentsOf: url),
+           let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let acct = o["oauthAccount"] as? [String: Any], let uuid = acct["accountUuid"] as? String, !uuid.isEmpty {
+            let email = acct["emailAddress"] as? String ?? ""
+            var name = (acct["displayName"] as? String) ?? (acct["fullName"] as? String) ?? ""
+            if name.isEmpty { name = email.split(separator: "@").first.map(String.init) ?? "Claude" }
+            let type = (acct["organizationType"] as? String ?? "").lowercased()
+            let plan = type.contains("max") ? "Max" : type.contains("pro") ? "Pro"
+                : type.contains("team") ? "Team" : type.contains("enterprise") ? "Enterprise" : ""
+            a = ClaudeAccount(uuid: uuid, name: name, plan: plan)
+        }
+        cache = (stamp, a)
+        return a
+    }
+
+    /// Whether a status line snapshot was saved while this account was logged in. Snapshots from before
+    /// this version (no tag) are trusted only while nobody is logged in to check against.
+    static func owns(_ snapshot: URL, current: ClaudeAccount? = ClaudeAccount.current()) -> Bool {
+        guard let current else { return true }
+        let tag = snapshot.deletingPathExtension().appendingPathExtension("account")
+        guard let saved = try? String(contentsOf: tag, encoding: .utf8) else { return false }
+        return saved.trimmingCharacters(in: .whitespacesAndNewlines) == current.uuid
+    }
+}
+
 // MARK: - Plan usage, shared by every session
 
 /// Plan usage (5-hour and weekly) is account-wide, so whichever Terminal session's status line saw
@@ -12,8 +63,9 @@ struct AccountUsage {
     static let statusDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/claudebar/status")
 
     static func latest(now: Date = Date(), dir: URL = statusDir) -> AccountUsage? {
+        let account = ClaudeAccount.current()
         for (url, saved) in statusFiles(dir) {
-            guard let o = json(url), let rl = o["rate_limits"] as? [String: Any] else { continue }
+            guard ClaudeAccount.owns(url, current: account), let o = json(url), let rl = o["rate_limits"] as? [String: Any] else { continue }
             func window(_ key: String) -> (Double, Double)? {
                 guard let w = rl[key] as? [String: Any], let used = (w["used_percentage"] as? NSNumber)?.doubleValue,
                       let reset = (w["resets_at"] as? NSNumber)?.doubleValue, reset > now.timeIntervalSince1970 else { return nil }
@@ -181,7 +233,8 @@ final class StatsView: NSView {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
         let (d, l) = model.detailInfo()
-        StatsRenderer.draw(c, bounds: bounds, usage: model.accountUsage(), details: d, limits: l, today: today.totals)
+        StatsRenderer.draw(c, bounds: bounds, account: ClaudeAccount.current(), usage: model.accountUsage(),
+                           details: d, limits: l, today: today.totals)
     }
 }
 
@@ -221,10 +274,17 @@ struct ChipRow {
 }
 
 enum StatsRenderer {
-    static func draw(_ c: CGContext, bounds: CGRect, usage u: AccountUsage?, details d: SessionDetails?,
-                     limits l: Limits?, today t: TodayStats.Totals) {
+    static func draw(_ c: CGContext, bounds: CGRect, account a: ClaudeAccount?, usage u: AccountUsage?,
+                     details d: SessionDetails?, limits l: Limits?, today t: TodayStats.Totals) {
         var row = ChipRow(c, bounds: bounds, x: bounds.minX + 54)
         let w = DetailsRenderer.width
+
+        // Who is logged in: follows you when you log out and in with another account.
+        if let a {
+            row.chip(a.plan.isEmpty ? "ACCOUNT" : "ACCOUNT · \(a.plan.uppercased())", a.name)
+        } else {
+            row.chip("ACCOUNT", "logged out", dim: true)
+        }
 
         // Plan usage: account-wide, so shown even for Claude app sessions.
         if let u {
