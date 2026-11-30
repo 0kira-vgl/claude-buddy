@@ -42,6 +42,12 @@ Three buttons on the right of the bar switch pages:
 
 Plan usage is shared by your whole account, so the Stats page shows it even when you work in the Claude app. It comes from the last Terminal session that reported it, and shows **AS OF** with its age once it's more than 5 minutes old. If it says *send a prompt in Terminal*, run `claude` in Terminal once and send any message.
 
+#### Comes and goes with Claude
+
+Touchbar Claude shows up when you open the Claude desktop app or start `claude` in a terminal (or an editor like VS Code). When they've all closed, it leaves a few seconds later: the bar, the mascot in the Control Strip and the menu bar icon all go away, and your Touch Bar is back to normal.
+
+While it's away it sleeps in the background, using about 0.1% CPU and no animation, just to notice when Claude starts again. Want it there all the time? Menu bar icon → turn off **Only while Claude is running**.
+
 <br>
 
 ## What it shows (╭ರ_•́)
@@ -101,7 +107,7 @@ cd touchbar-claude
 ./install.sh --login
 ```
 
-This builds the app, adds the Claude Code hooks to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.claudebar-backup`), starts it, and has it start every time you log in. Use `./install.sh` without `--login` if you'd rather start it yourself.
+This builds the app, adds the Claude Code hooks to `~/.claude/settings.json` (a backup is saved next to it as `settings.json.claudebar-backup`), starts it, and has it start every time you log in. From then on it appears whenever Claude is running and disappears when Claude closes. Use `./install.sh` without `--login` if you'd rather start it yourself.
 
 Sessions you already had open in Terminal pick up the status line when you restart them.
 
@@ -126,9 +132,10 @@ If your script already has a line like `input=$(cat)`, add only the second line 
 
 ## Everyday use (๑'ᵕ'๑)⸝*
 
-- **Start it:** `open "build/Touchbar Claude.app"` (not needed with `--login`)
+- **Start it:** just open Claude. With `--login` it's already waiting. Without it: `open "build/Touchbar Claude.app"`
 - **Switch pages:** the three buttons on the right of the bar
 - **Run commands without pressing Return:** menu bar icon → Run slash commands right away
+- **Keep it on the Touch Bar even without Claude:** menu bar icon → turn off Only while Claude is running
 - **Preview an animation:** menu bar icon → Preview animation
 - **Stop it:** menu bar icon → Quit Touchbar Claude
 - **After changing the code:** `./install.sh --login` rebuilds and restarts it
@@ -168,6 +175,7 @@ This removes the hooks, the status line, the login item and the app's files in `
 | `Sources/Details.swift` | Long-press details and usage limits |
 | `Sources/Commands.swift` | Slash command list and typing them into Claude |
 | `Sources/Stats.swift` | Plan usage, today's totals and the Stats page |
+| `Sources/Presence.swift` | Notices when the Claude app or Claude Code starts and quits |
 
 <br>
 

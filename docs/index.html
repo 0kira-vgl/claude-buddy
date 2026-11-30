@@ -182,6 +182,11 @@
     </div>
   </section>
 
+  <section id="presence">
+    <h2>Comes and goes with Claude</h2>
+    <p class="sub">Open the Claude app or run <code>claude</code> in a terminal and it's there. Close them and it's gone a few seconds later, Control Strip mascot and menu bar icon included, so your Touch Bar is back to normal. In between it sleeps at about 0.1% CPU, just waiting for Claude.</p>
+  </section>
+
   <section id="states">
     <h2>What the mascot does</h2>
     <p class="sub">The original animations by Janelle Tan.</p>
@@ -224,7 +229,7 @@ cd touchbar-claude</pre><button class="copy" type="button">Copy</button></div>
       <div class="step">
         <h4>Build, install and start it at login</h4>
         <div class="code"><pre>./install.sh --login</pre><button class="copy" type="button">Copy</button></div>
-        <p>Builds the app, adds the Claude Code hooks to <code>~/.claude/settings.json</code> (with a backup) and starts it. Leave off <code>--login</code> to start it yourself.</p>
+        <p>Builds the app, adds the Claude Code hooks to <code>~/.claude/settings.json</code> (with a backup) and starts it. From then on it appears whenever Claude is running and leaves when Claude closes. Leave off <code>--login</code> to start it yourself.</p>
       </div>
       <div class="step">
         <h4>Allow typing commands</h4>

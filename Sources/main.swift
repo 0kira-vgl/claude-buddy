@@ -459,10 +459,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             if m == .waiting { self.setPage(.status) }   // Claude needs you: show that, whatever page is up
         }
         model.tick()
-        showBar()
+        if onlyWithClaude && !ClaudePresence.isRunning() {
+            sleep()   // started at login with no Claude around: stay out of sight until one starts
+        } else {
+            startAnimating()
+            showBar()
+        }
+        watchForClaude()
+    }
 
+    // MARK: Only while Claude is running
+
+    /// Show the bar, the Control Strip mascot and the menu bar icon only while the Claude app or
+    /// Claude Code in a terminal is running. Otherwise everything is hidden and the animation stops.
+    var onlyWithClaude: Bool {
+        get { UserDefaults.standard.object(forKey: "onlyWithClaude") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "onlyWithClaude") }
+    }
+    private(set) var asleep = false
+    private var goneSince: Double?
+    private var presenceTimer: Timer?
+
+    private func watchForClaude() {
+        // The Claude app opening or quitting is announced; Claude Code in a terminal is checked every 2 s.
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if app?.bundleIdentifier == CommandCatalog.desktopBundleId { self?.checkForClaude() }
+            }
+        }
+        presenceTimer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.checkForClaude() }
+        RunLoop.main.add(presenceTimer!, forMode: .common)
+    }
+
+    private func checkForClaude() {
+        if !onlyWithClaude || ClaudePresence.isRunning() {
+            goneSince = nil
+            if asleep { wake() }
+        } else if !asleep {
+            // Wait a moment first, so quitting and restarting Claude doesn't make the bar flicker.
+            let now = CACurrentMediaTime()
+            if let since = goneSince, now - since >= 3 { sleep() } else if goneSince == nil { goneSince = now }
+        }
+    }
+
+    private func sleep() {
+        asleep = true
+        goneSince = nil
+        PrivateTouchBar.minimize(bar)
+        PrivateTouchBar.setControlStripPresence(trayId, false)
+        statusItem.isVisible = false
+        timer?.invalidate()
+        timer = nil
+        setPage(.status)
+    }
+
+    private func wake() {
+        asleep = false
+        PrivateTouchBar.setControlStripPresence(trayId, true)
+        statusItem.isVisible = true
+        model.tick()
+        startAnimating()
+        showBar()
+    }
+
+    private func startAnimating() {
+        guard timer == nil else { return }
         timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.frame() }
         RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    @objc private func toggleOnlyWithClaude(_ sender: NSMenuItem) {
+        onlyWithClaude.toggle()
+        sender.state = onlyWithClaude ? .on : .off
+        checkForClaude()
     }
 
     private func frame() {
@@ -570,7 +641,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         attempt(0)
     }
 
-    @objc func showBar() { PrivateTouchBar.present(bar, trayId: trayId) }
+    @objc func showBar() {
+        guard !asleep else { return }
+        PrivateTouchBar.present(bar, trayId: trayId)
+    }
     @objc func hideBar() { PrivateTouchBar.minimize(bar) }
 
     @objc private func toggleKeep(_ sender: NSMenuItem) {
@@ -593,6 +667,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.isVisible = true   // macOS remembers it hidden from the last time Claude wasn't running
         statusItem.button?.image = Self.menuIcon()
         let menu = NSMenu()
         menu.delegate = self
@@ -611,6 +686,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let run = menu.addItem(withTitle: "Run slash commands right away", action: #selector(toggleRun(_:)), keyEquivalent: "")
         run.target = self
         run.state = runCommands ? .on : .off
+        let only = menu.addItem(withTitle: "Only while Claude is running", action: #selector(toggleOnlyWithClaude(_:)), keyEquivalent: "")
+        only.target = self
+        only.state = onlyWithClaude ? .on : .off
         menu.addItem(.separator())
         let previewMenu = NSMenu()
         for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done)] {
