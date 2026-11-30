@@ -20,7 +20,11 @@ enum CommandCatalog {
         ("simplify", false), ("security-review", false), ("init", false), ("memory", false),
         ("export", false), ("status", false), ("loop", false), ("schedule", false),
         ("fewer-permission-prompts", false), ("agents", false), ("mcp", false), ("plugin", false),
-        ("help", false), ("doctor", true), ("config", true), ("permissions", true), ("hooks", true),
+        ("help", false), ("cost", false), ("review", false), ("pr-comments", false), ("add-dir", false),
+        ("todos", false), ("fast", false), ("output-style", false), ("release-notes", false), ("feedback", false),
+        ("artifacts", false), ("ide", true), ("vim", true), ("theme", true), ("login", true), ("logout", true),
+        ("upgrade", true), ("privacy-settings", true), ("install-github-app", true), ("sandbox", true),
+        ("doctor", true), ("config", true), ("permissions", true), ("hooks", true),
         ("statusline", true), ("terminal-setup", true), ("exit", true),
     ]
     private static let coreCount = 8
@@ -44,9 +48,13 @@ enum CommandCatalog {
         markdownNames(in: claude.appendingPathComponent("commands")).forEach { add($0, .user) }
         skillNames(in: claude.appendingPathComponent("skills")).forEach { add($0, .user) }
         rest.forEach { add($0, .builtin) }
-        for (plugin, dir) in enabledPlugins(claude) {
+        for (plugin, dir) in enabledPlugins(claude) + syncedPlugins(claude) {
             markdownNames(in: dir.appendingPathComponent("commands")).forEach { add("\(plugin):\($0)", .plugin) }
-            skillNames(in: dir.appendingPathComponent("skills")).forEach { add("\(plugin):\($0)", .plugin) }
+            skillNames(in: dir.appendingPathComponent("skills"), nested: true).forEach { add("\(plugin):\($0)", .plugin) }
+        }
+        // Skills synced from claude.ai (docs, pdf, xlsx, deep-research...), invoked as anthropic-skills:<name>.
+        if let mine = syncedFolder(claude.appendingPathComponent("skills/synced")) {
+            skillNames(in: mine).forEach { add("anthropic-skills:\($0)", .plugin) }
         }
         return out
     }
@@ -58,16 +66,37 @@ enum CommandCatalog {
 
     /// Skill folders with a SKILL.md, by their `name:` (else the folder name). Skips skills marked
     /// `user-invocable: false` and the "synced" folder (claude.ai skills the app manages itself).
-    private static func skillNames(in dir: URL) -> [String] {
+    /// `nested`: plugins may group skills in category folders (skills/<group>/<skill>/SKILL.md).
+    private static func skillNames(in dir: URL, nested: Bool = false) -> [String] {
         let fm = FileManager.default
         let folders = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0 != "synced" && !$0.hasPrefix(".") }
-        return folders.compactMap { f -> String? in
-            let skill = dir.appendingPathComponent(f).appendingPathComponent("SKILL.md")
-            guard fm.fileExists(atPath: skill.path) else { return nil }
+        return folders.flatMap { f -> [String] in
+            let sub = dir.appendingPathComponent(f), skill = sub.appendingPathComponent("SKILL.md")
+            guard fm.fileExists(atPath: skill.path) else { return nested ? skillNames(in: sub) : [] }
             let meta = frontmatter(skill)
-            if meta["user-invocable"]?.lowercased() == "false" { return nil }
-            return meta["name"].flatMap { $0.isEmpty ? nil : $0 } ?? f
+            if meta["user-invocable"]?.lowercased() == "false" { return [] }
+            return [meta["name"].flatMap { $0.isEmpty ? nil : $0 } ?? f]
         }.sorted()
+    }
+
+    /// claude.ai syncs plugins and skills per account into "<org>_<account>" folders. Only the logged-in
+    /// account's folder counts, so after switching accounts you see that account's commands.
+    private static func syncedFolder(_ root: URL) -> URL? {
+        let folders = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { !$0.hasPrefix(".") }
+        guard let account = ClaudeAccount.current() else { return nil }
+        return folders.first { $0.hasSuffix("_\(account.uuid)") }.map { root.appendingPathComponent($0) }
+    }
+
+    /// Plugins synced from claude.ai for the logged-in account (each is a folder next to manifest.json).
+    private static func syncedPlugins(_ claude: URL) -> [(String, URL)] {
+        guard let dir = syncedFolder(claude.appendingPathComponent("plugins/synced")) else { return [] }
+        var isDir: ObjCBool = false
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted().compactMap { f in
+            let u = dir.appendingPathComponent(f)
+            guard !f.hasPrefix("."), FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue
+            else { return nil }
+            return (f, u)
+        }
     }
 
     /// The `key: value` lines between the leading `---` markers of a markdown file.

@@ -320,7 +320,24 @@ final class MascotView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    static let fullWidth: CGFloat = 540   // + the page switcher (112) = the 660 the bar has room for
+    /// Room for the page + the page switcher (112). The 15"/16" Touch Bar has 660 pt for apps; the 13" one
+    /// (2008 px, not 2170) about 81 pt less, and the switcher buttons would be dropped if the page didn't shrink.
+    /// Override with `defaults write com.touchbarclaude.app pageWidth -float <pt>`.
+    static let fullWidth: CGFloat = {
+        if let w = UserDefaults.standard.object(forKey: "pageWidth") as? Double, w >= 300 { return CGFloat(w) }
+        return smallTouchBar ? 455 : 540
+    }()
+
+    /// 13-inch MacBook Pros with a Touch Bar (2016-2022).
+    static var smallTouchBar: Bool {
+        var size = 0
+        sysctlbyname("hw.model", nil, &size, nil, 0)
+        var buf = [CChar](repeating: 0, count: max(size, 1))
+        sysctlbyname("hw.model", &buf, &size, nil, 0)
+        let model = String(cString: buf)
+        return ["MacBookPro13,2", "MacBookPro13,1", "MacBookPro14,2", "MacBookPro15,2", "MacBookPro15,4",
+                "MacBookPro16,2", "MacBookPro16,3", "MacBookPro17,1", "Mac14,7"].contains(model)
+    }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: compact ? 46 : Self.fullWidth, height: 30) }
 
@@ -604,6 +621,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let target = model.commandTarget()
         let desktop = target.app?.bundleIdentifier == CommandCatalog.desktopBundleId
             || (target.meta.count > 2 && target.meta[2] == CommandCatalog.desktopBundleId)
+            // No terminal in the VS Code / Cursor extension panel or the Claude app: leave out terminal-only commands.
+            || (target.meta.count > 7 && ["claude-vscode", "claude-desktop"].contains(target.meta[7]))
         let project = target.meta.count > 6 ? target.meta[6].split(separator: " ").map(String.init) : []
         commandsPage.setCommands(CommandCatalog.load(desktop: desktop, projectCommands: project))
     }
