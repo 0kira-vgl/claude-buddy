@@ -20,5 +20,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>10.15</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+# Sign with a real identity when there is one (TOUCHBAR_SIGN_ID, else the first "Apple Development"
+# certificate), so macOS keeps the Accessibility permission (used to type slash commands) across
+# rebuilds. Ad-hoc signing changes identity every build, and the permission would need granting again.
+SIGN_ID="${TOUCHBAR_SIGN_ID:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1)}"
+if [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" "$APP" >/dev/null 2>&1; then
+  echo "Signed with $SIGN_ID"
+else
+  codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+fi
 echo "Built $APP"

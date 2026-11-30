@@ -157,22 +157,51 @@ final class StatusModel {
 
     /// Brings the app running the focus session to the front (Terminal, iTerm, VS Code, Claude...).
     func activateFocusApp() {
-        var target: NSRunningApplication?
-        if let sid = focusSession?.id {
-            let meta = Self.dir.deletingLastPathComponent().appendingPathComponent("meta/\(sid)")
-            let lines = (try? String(contentsOf: meta, encoding: .utf8))?
-                .components(separatedBy: "\n") ?? []
-            // Walk up from the first ancestor still alive to the GUI app that owns it.
-            let pids = (lines.count > 3 ? lines[3] : "").split(separator: " ").compactMap { pid_t($0) }
-            if let live = pids.first(where: { kill($0, 0) == 0 }) { target = Self.guiApp(above: live) }
-            if target == nil, lines.count > 2, !lines[2].isEmpty {
-                target = NSRunningApplication.runningApplications(withBundleIdentifier: lines[2]).first
+        focusApp()?.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    }
+
+    /// The hook's notes on a session: transcript, cwd, app, ancestor pids, project, branch, project commands.
+    func meta(_ sid: String) -> [String] {
+        let url = Self.dir.deletingLastPathComponent().appendingPathComponent("meta/\(sid)")
+        return (try? String(contentsOf: url, encoding: .utf8))?.components(separatedBy: "\n") ?? []
+    }
+
+    /// The GUI app hosting a session: walk up from its first ancestor still alive, else its bundle id.
+    private static func hostApp(_ lines: [String]) -> NSRunningApplication? {
+        let pids = (lines.count > 3 ? lines[3] : "").split(separator: " ").compactMap { pid_t($0) }
+        if let live = pids.first(where: { kill($0, 0) == 0 }), let app = guiApp(above: live) { return app }
+        if lines.count > 2, !lines[2].isEmpty {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: lines[2]).first
+        }
+        return nil
+    }
+
+    func focusApp() -> NSRunningApplication? {
+        if let sid = focusSession?.id, let app = Self.hostApp(meta(sid)) { return app }
+        // No session info: fall back to the Claude desktop app if it's open.
+        return NSRunningApplication.runningApplications(withBundleIdentifier: CommandCatalog.desktopBundleId).first
+    }
+
+    /// Where a slash command should go: the app you're in, if it runs a Claude session (its most
+    /// recent one), else the app of the session the bar is about.
+    func commandTarget() -> (app: NSRunningApplication?, meta: [String]) {
+        if let front = NSWorkspace.shared.frontmostApplication {
+            for s in sessions.sorted(by: { $0.updated > $1.updated }) {
+                let lines = meta(s.id)
+                if Self.hostApp(lines)?.processIdentifier == front.processIdentifier { return (front, lines) }
             }
         }
-        if target == nil {   // no session info: fall back to the Claude desktop app if it's open
-            target = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first
-        }
-        target?.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        return (focusApp(), focusSession.map { meta($0.id) } ?? [])
+    }
+
+    private var usageCache: (at: Double, usage: AccountUsage?)?
+    /// Plan usage from the newest status line snapshot of any session (account-wide).
+    func accountUsage() -> AccountUsage? {
+        let now = CACurrentMediaTime()
+        if let c = usageCache, now - c.at < 2 { return c.usage }
+        let u = AccountUsage.latest()
+        usageCache = (now, u)
+        return u
     }
 
     private static func guiApp(above pid: pid_t) -> NSRunningApplication? {
@@ -291,7 +320,7 @@ final class MascotView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    static let fullWidth: CGFloat = 660
+    static let fullWidth: CGFloat = 540   // + the page switcher (112) = the 660 the bar has room for
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: compact ? 46 : Self.fullWidth, height: 30) }
 
@@ -325,10 +354,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     let model = StatusModel()
     let trayId = NSTouchBarItem.Identifier("com.touchbarclaude.tray")
     let mainId = NSTouchBarItem.Identifier("com.touchbarclaude.main")
+    let navId = NSTouchBarItem.Identifier("com.touchbarclaude.nav")
     var bar: NSTouchBar!
     var trayView: MascotView!
     var fullView: MascotView!
     var statusItem: NSStatusItem!
+
+    // Pages: the mascot (status), "/" (slash commands) and stats, switched from the right of the bar.
+    enum Page: Int { case status, commands, stats }
+    private(set) var page: Page = .status
+    let pageHost = NSView()
+    let commandsPage = CommandsPage(frame: .zero)
+    let today = TodayStats()
+    var statsView: StatsView!
+    var nav: NSSegmentedControl!
+    static let navWidth: CGFloat = 112
+
+    /// Press Return after typing a command (off: it's typed and you press Return yourself).
+    var runCommands: Bool {
+        get { UserDefaults.standard.object(forKey: "runCommands") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "runCommands") }
+    }
     var timer: Timer?
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
@@ -388,14 +434,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         trayView.onTap = { [weak self] in self?.showBar() }
         trayView.onLongPress = { [weak self] in
             self?.showBar()
+            self?.setPage(.status)
             self?.fullView.detailsUntil = CACurrentMediaTime() + 15
         }
         fullView.onTap = { [weak self] in self?.model.activateFocusApp() }
         fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
+        setupPages()
 
         bar = NSTouchBar()
         bar.delegate = self
-        bar.defaultItemIdentifiers = [mainId]
+        bar.defaultItemIdentifiers = [mainId, navId]
 
         let tray = NSCustomTouchBarItem(identifier: trayId)
         tray.view = trayView
@@ -408,6 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         model.onMoodChange = { [weak self] m in
             guard let self, !self.steppedAside else { return }
             if self.keepShowing || (self.autoShow && m != .idle) { self.showBar() }
+            if m == .waiting { self.setPage(.status) }   // Claude needs you: show that, whatever page is up
         }
         model.tick()
         showBar()
@@ -419,8 +468,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     private func frame() {
         model.tick()
         checkScreenshot()
-        fullView.needsDisplay = true
+        switch page {
+        case .status: fullView.needsDisplay = true
+        case .stats:
+            today.refresh(ifOlderThan: 15)
+            statsView.needsDisplay = true
+        case .commands: break
+        }
         trayView.needsDisplay = true
+    }
+
+    // MARK: Pages
+
+    private func setupPages() {
+        statsView = StatsView(model: model, today: today)
+        commandsPage.onPick = { [weak self] cmd in self?.send(cmd) }
+        pageHost.translatesAutoresizingMaskIntoConstraints = false
+        pageHost.widthAnchor.constraint(equalToConstant: MascotView.fullWidth).isActive = true
+        pageHost.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        for v in [fullView!, commandsPage, statsView!] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            pageHost.addSubview(v)
+            NSLayoutConstraint.activate([
+                v.leadingAnchor.constraint(equalTo: pageHost.leadingAnchor),
+                v.trailingAnchor.constraint(equalTo: pageHost.trailingAnchor),
+                v.topAnchor.constraint(equalTo: pageHost.topAnchor),
+                v.bottomAnchor.constraint(equalTo: pageHost.bottomAnchor),
+            ])
+        }
+
+        nav = NSSegmentedControl(labels: ["", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
+        nav.setImage(Self.menuIcon(), forSegment: 0)
+        if let chart = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "Stats") {
+            nav.setImage(chart, forSegment: 2)
+        } else {
+            nav.setLabel("Stats", forSegment: 2)
+        }
+        nav.setLabel("/", forSegment: 1)
+        nav.font = .systemFont(ofSize: 17, weight: .semibold)
+        for i in 0..<3 { nav.setWidth((Self.navWidth - 8) / 3, forSegment: i) }
+        nav.widthAnchor.constraint(equalToConstant: Self.navWidth).isActive = true
+        setPage(.status)
+    }
+
+    func setPage(_ p: Page) {
+        page = p
+        fullView.isHidden = p != .status
+        commandsPage.isHidden = p != .commands
+        statsView.isHidden = p != .stats
+        nav.selectedSegment = p.rawValue
+        switch p {
+        case .commands: loadCommands()
+        case .stats: today.refresh(ifOlderThan: 5)
+        case .status: break
+        }
+    }
+
+    @objc private func navChanged(_ sender: NSSegmentedControl) {
+        setPage(Page(rawValue: sender.selectedSegment) ?? .status)
+    }
+
+    /// The commands for the session you'd be typing into (its app decides which built-ins apply).
+    private func loadCommands() {
+        let target = model.commandTarget()
+        let desktop = target.app?.bundleIdentifier == CommandCatalog.desktopBundleId
+            || (target.meta.count > 2 && target.meta[2] == CommandCatalog.desktopBundleId)
+        let project = target.meta.count > 6 ? target.meta[6].split(separator: " ").map(String.init) : []
+        commandsPage.setCommands(CommandCatalog.load(desktop: desktop, projectCommands: project))
+    }
+
+    /// Types "/name" into the app running Claude (bringing it forward first), and Return if that's on.
+    private func send(_ cmd: SlashCommand) {
+        guard KeyTyper.allowed else {
+            KeyTyper.requestAccess()
+            commandsPage.toast("Allow Touchbar Claude in Settings → Privacy & Security → Accessibility, then tap again", seconds: 5)
+            return
+        }
+        guard let app = model.commandTarget().app else {
+            commandsPage.toast("No Claude session found. Start Claude first")
+            return
+        }
+        let text = "/" + cmd.name, run = runCommands
+        let name = app.localizedName ?? "Claude"
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        }
+        // Only type once that app is really in front, so keystrokes never land somewhere else.
+        func attempt(_ n: Int) {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
+                DispatchQueue.main.asyncAfter(deadline: .now() + (n == 0 ? 0 : 0.15)) { [weak self] in
+                    KeyTyper.type(text, pressReturn: run) {
+                        self?.commandsPage.toast(run ? "Ran \(text) in \(name)" : "Typed \(text) in \(name). Press Return to run it")
+                    }
+                }
+            } else if n < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attempt(n + 1) }
+            } else {
+                commandsPage.toast("Couldn't bring \(name) to the front. Click it, then tap again")
+            }
+        }
+        attempt(0)
     }
 
     @objc func showBar() { PrivateTouchBar.present(bar, trayId: trayId) }
@@ -433,9 +580,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     }
 
     func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier id: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
-        guard id == mainId else { return nil }
         let item = NSCustomTouchBarItem(identifier: id)
-        item.view = fullView
+        switch id {
+        case mainId: item.view = pageHost
+        case navId: item.view = nav
+        default: return nil
+        }
         return item
     }
 
@@ -458,6 +608,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let auto = menu.addItem(withTitle: "Pop up when status changes", action: #selector(toggleAuto(_:)), keyEquivalent: "")
         auto.target = self
         auto.state = autoShow ? .on : .off
+        let run = menu.addItem(withTitle: "Run slash commands right away", action: #selector(toggleRun(_:)), keyEquivalent: "")
+        run.target = self
+        run.state = runCommands ? .on : .off
         menu.addItem(.separator())
         let previewMenu = NSMenu()
         for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done)] {
@@ -482,9 +635,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         sender.state = autoShow ? .on : .off
     }
 
+    @objc private func toggleRun(_ sender: NSMenuItem) {
+        runCommands.toggle()
+        sender.state = runCommands ? .on : .off
+    }
+
     @objc private func preview(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let m = Mood(rawValue: raw) else { return }
         showBar()
+        setPage(.status)
         model.startPreview(m)
     }
 

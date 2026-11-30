@@ -93,8 +93,27 @@ struct Limits {
     var week: Double?, weekReset: Double?
     var contextLimit: Int?
 
+    /// This session's own status line numbers, topped up from other sessions where it has none
+    /// (Claude app sessions never run a status line): plan usage is account-wide, so a Terminal
+    /// session's fresh numbers hold for every session; the context limit comes from one on the same model.
     static func read(sessionId: String, details d: SessionDetails, now: Date = Date(),
                      dir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/claudebar/status")) -> Limits? {
+        var l = own(sessionId: sessionId, details: d, now: now, dir: dir)
+        if l?.fiveHour == nil, l?.week == nil, let u = AccountUsage.latest(now: now, dir: dir),
+           now.timeIntervalSince(u.at) <= freshFor {
+            if l == nil { l = Limits() }
+            l?.fiveHour = u.fiveHour; l?.fiveReset = u.fiveReset
+            l?.week = u.week; l?.weekReset = u.weekReset
+        }
+        if l?.contextLimit == nil, d.contextTokens > 0,
+           let size = AccountUsage.contextLimit(model: d.model, tokens: d.contextTokens, dir: dir) {
+            if l == nil { l = Limits() }
+            l?.contextLimit = size
+        }
+        return l
+    }
+
+    private static func own(sessionId: String, details d: SessionDetails, now: Date, dir: URL) -> Limits? {
         let url = dir.appendingPathComponent("\(sessionId).json")
         guard let reply = d.lastReply,
               let saved = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
@@ -173,11 +192,11 @@ enum DetailsRenderer {
         if !d.project.isEmpty { chip("PROJECT", d.project + (d.branch.isEmpty ? "" : " (\(d.branch))")) }
     }
 
-    private static func width(_ s: String, _ f: NSFont) -> CGFloat {
+    static func width(_ s: String, _ f: NSFont) -> CGFloat {
         NSAttributedString(string: s, attributes: [.font: f]).size().width
     }
 
-    private static func resetIn(_ epoch: Double) -> String {
+    static func resetIn(_ epoch: Double) -> String {
         let m = Int(max(0, epoch - Date().timeIntervalSince1970) / 60)
         if m >= 24 * 60 { return "\(m / 1440)d\(m % 1440 / 60)h" }
         return m >= 60 ? "\(m / 60)h\(m % 60)m" : "\(m)m"
@@ -195,7 +214,7 @@ enum DetailsRenderer {
         c.fill(CGRect(x: x, y: y, width: max(1, w * CGFloat(p)), height: h))
     }
 
-    private static func text(_ s: String, _ f: NSFont, _ col: NSColor, at p: NSPoint, maxWidth: CGFloat = .greatestFiniteMagnitude) {
+    static func text(_ s: String, _ f: NSFont, _ col: NSColor, at p: NSPoint, maxWidth: CGFloat = .greatestFiniteMagnitude) {
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
         let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: col, .paragraphStyle: para])
