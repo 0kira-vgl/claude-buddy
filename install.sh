@@ -25,11 +25,13 @@ PY
   launchctl unload "$AGENT" 2>/dev/null || true
   rm -f "$AGENT"; pkill -x TouchbarClaude || true
   rm -rf "$HOOK_DIR"
+  [ -f build/installed-path ] && rm -rf "$(cat build/installed-path)"
   echo "Touchbar Claude removed."
   exit 0
 fi
 
 ./build.sh
+APP_PATH="$(cat build/installed-path)"
 mkdir -p "$HOOK_DIR"
 cp hooks/claudebar-hook.sh "$HOOK_DIR/claudebar-hook.sh"
 chmod +x "$HOOK_DIR/claudebar-hook.sh"
@@ -74,7 +76,7 @@ if [ "$1" = "--login" ]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.touchbarclaude.app</string>
-  <key>ProgramArguments</key><array><string>$(pwd)/build/Touchbar Claude.app/Contents/MacOS/TouchbarClaude</string></array>
+  <key>ProgramArguments</key><array><string>$APP_PATH/Contents/MacOS/TouchbarClaude</string></array>
   <key>RunAtLoad</key><true/>
 </dict></plist>
 PLIST
@@ -85,5 +87,5 @@ fi
 
 pkill -x TouchbarClaude 2>/dev/null || true
 sleep 0.5
-open "build/Touchbar Claude.app"
+open "$APP_PATH"
 echo "Touchbar Claude is running. Look at your Touch Bar."
