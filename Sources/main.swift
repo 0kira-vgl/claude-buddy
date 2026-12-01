@@ -157,7 +157,41 @@ final class StatusModel {
 
     /// Brings the app running the focus session to the front (Terminal, iTerm, VS Code, Claude...).
     func activateFocusApp() {
+        if let sid = focusSession?.id { activate(sessionId: sid); return }
         focusApp()?.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    }
+
+    /// Jumps to one session: its own chat in the Claude app, else the app hosting it (Terminal, VS Code...).
+    func activate(sessionId sid: String) {
+        if let chat = DesktopApp.chat(forCli: sid) { DesktopApp.open(chat); return }
+        (Self.hostApp(meta(sid)) ?? focusApp())?.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+    }
+
+    /// Context used by one session, in percent of its window.
+    func contextPct(sessionId sid: String) -> Double? {
+        let lines = meta(sid)
+        guard let path = lines.first, !path.isEmpty, let d = reader.details(transcript: path), d.contextTokens > 0 else { return nil }
+        let limit = Limits.read(sessionId: sid, details: d)?.contextLimit
+            ?? DesktopApp.defaultContextLimit(model: d.model, tokens: d.contextTokens)
+        return 100 * Double(d.contextTokens) / Double(limit)
+    }
+
+    /// Every live session for the Sessions page: needs-you first, then working, then the rest, newest first.
+    func sessionEntries() -> [SessionEntry] {
+        let order = ["waiting": 0, "working": 1, "done": 2]
+        let now = Date().timeIntervalSince1970
+        return sessions
+            .filter { $0.id != "default" && !($0.state == "working" && now - $0.updated > Self.staleWorking) }   // "default": a hook call that had no session id
+            .sorted { (order[$0.state] ?? 3, -$0.updated) < (order[$1.state] ?? 3, -$1.updated) }
+            .map { s in
+                let chat = DesktopApp.chat(forCli: s.id)
+                let lines = meta(s.id)
+                var title = chat?.title ?? ""
+                if title.isEmpty { title = lines.count > 4 ? lines[4] : ((lines.count > 1 ? lines[1] : "") as NSString).lastPathComponent }
+                let state = (s.state == "done" && now - s.since > Self.doneHold) ? "idle" : s.state
+                return SessionEntry(id: s.id, state: state, title: title, contextPct: contextPct(sessionId: s.id),
+                                    desktopLocalId: chat?.localId)
+            }
     }
 
     /// The hook's notes on a session: transcript, cwd, app, ancestor pids, project, branch, project commands.
@@ -325,7 +359,7 @@ final class MascotView: NSView {
     /// Override with `defaults write com.touchbarclaude.app pageWidth -float <pt>`.
     static let fullWidth: CGFloat = {
         if let w = UserDefaults.standard.object(forKey: "pageWidth") as? Double, w >= 300 { return CGFloat(w) }
-        return smallTouchBar ? 455 : 540
+        return smallTouchBar ? 439 : 524
     }()
 
     /// 13-inch MacBook Pros with a Touch Bar (2016-2022).
@@ -359,8 +393,18 @@ final class MascotView: NSView {
             Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
             let (d, l) = model.detailInfo()
             DetailsRenderer.draw(c, bounds: bounds, details: d, limits: l)
+        } else if compact {
+            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: true)
         } else {
-            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: compact)
+            var left = bounds
+            left.size.width -= QuickGauges.width + 8
+            Renderer.draw(c, bounds: left, scene: model.scene(), compact: false)
+            let (d, l) = model.detailInfo()
+            var ctx: Double?
+            if let d, d.contextTokens > 0, let lim = l?.contextLimit { ctx = 100 * Double(d.contextTokens) / Double(lim) }
+            let u = model.accountUsage()
+            QuickGauges.draw(c, bounds: bounds, context: ctx, fiveHour: u?.fiveHour,
+                             stale: u.map { Date().timeIntervalSince($0.at) > 30 * 60 } ?? true)
         }
     }
 }
@@ -378,14 +422,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     var statusItem: NSStatusItem!
 
     // Pages: the mascot (status), "/" (slash commands) and stats, switched from the right of the bar.
-    enum Page: Int { case status, commands, stats }
+    enum Page: Int { case status, sessions, commands, stats }
     private(set) var page: Page = .status
     let pageHost = NSView()
     let commandsPage = CommandsPage(frame: .zero)
     let today = TodayStats()
     var statsView: StatsView!
     var nav: NSSegmentedControl!
-    static let navWidth: CGFloat = 112
+    static let navWidth: CGFloat = 128
+    let sessionsPage = SessionsPage(frame: .zero)
 
     /// Press Return after typing a command (off: it's typed and you press Return yourself).
     var runCommands: Bool {
@@ -562,19 +607,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             today.refresh(ifOlderThan: 15)
             statsView.needsDisplay = true
         case .commands: break
+        case .sessions:
+            let now = CACurrentMediaTime()
+            if now - lastSessionsRefresh > 1 { lastSessionsRefresh = now; sessionsPage.setEntries(model.sessionEntries()) }
         }
         trayView.needsDisplay = true
     }
 
     // MARK: Pages
 
+    private var lastSessionsRefresh = 0.0
+
     private func setupPages() {
         statsView = StatsView(model: model, today: today)
         commandsPage.onPick = { [weak self] cmd in self?.send(cmd) }
+        sessionsPage.onPick = { [weak self] e in self?.model.activate(sessionId: e.id) }
         pageHost.translatesAutoresizingMaskIntoConstraints = false
         pageHost.widthAnchor.constraint(equalToConstant: MascotView.fullWidth).isActive = true
         pageHost.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        for v in [fullView!, commandsPage, statsView!] as [NSView] {
+        for v in [fullView!, sessionsPage, commandsPage, statsView!] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             pageHost.addSubview(v)
             NSLayoutConstraint.activate([
@@ -585,16 +636,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             ])
         }
 
-        nav = NSSegmentedControl(labels: ["", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
+        nav = NSSegmentedControl(labels: ["", "", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
         nav.setImage(Self.menuIcon(), forSegment: 0)
-        if let chart = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "Stats") {
-            nav.setImage(chart, forSegment: 2)
+        if let list = NSImage(systemSymbolName: "rectangle.stack.fill", accessibilityDescription: "Sessions") {
+            nav.setImage(list, forSegment: 1)
         } else {
-            nav.setLabel("Stats", forSegment: 2)
+            nav.setLabel("≡", forSegment: 1)
         }
-        nav.setLabel("/", forSegment: 1)
+        if let chart = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "Stats") {
+            nav.setImage(chart, forSegment: 3)
+        } else {
+            nav.setLabel("Stats", forSegment: 3)
+        }
+        nav.setLabel("/", forSegment: 2)
         nav.font = .systemFont(ofSize: 17, weight: .semibold)
-        for i in 0..<3 { nav.setWidth((Self.navWidth - 8) / 3, forSegment: i) }
+        for i in 0..<4 { nav.setWidth((Self.navWidth - 10) / 4, forSegment: i) }
         nav.widthAnchor.constraint(equalToConstant: Self.navWidth).isActive = true
         setPage(.status)
     }
@@ -603,11 +659,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         page = p
         fullView.isHidden = p != .status
         commandsPage.isHidden = p != .commands
+        sessionsPage.isHidden = p != .sessions
         statsView.isHidden = p != .stats
         nav.selectedSegment = p.rawValue
         switch p {
         case .commands: loadCommands()
         case .stats: today.refresh(ifOlderThan: 5)
+        case .sessions: lastSessionsRefresh = CACurrentMediaTime(); sessionsPage.setEntries(model.sessionEntries())
         case .status: break
         }
     }
