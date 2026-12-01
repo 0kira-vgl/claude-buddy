@@ -108,6 +108,22 @@ enum QuickGauges {
         row(c, x: x, y: bounds.minY + 15, label: "5H", pct: fiveHour, dim: stale)
     }
 
+    /// While Claude asks for permission: "Yes" (Return) and "No" (Esc) in the gauges' place.
+    static func drawAnswerButtons(_ c: CGContext, bounds: CGRect) {
+        let x = bounds.maxX - width
+        let w = (width - 4) / 2, h = bounds.height - 4
+        let font = NSFont.systemFont(ofSize: 12, weight: .bold)
+        for (i, (label, color)) in [("✓ Yes", NSColor(srgbRed: 0.30, green: 0.68, blue: 0.36, alpha: 1)),
+                                    ("✕ No", NSColor(srgbRed: 0.80, green: 0.30, blue: 0.27, alpha: 1))].enumerated() {
+            let r = CGRect(x: x + CGFloat(i) * (w + 4), y: bounds.minY + 2, width: w, height: h)
+            color.setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            let s = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: NSColor.white])
+            let sz = s.size()
+            s.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2))
+        }
+    }
+
     private static func row(_ c: CGContext, x: CGFloat, y: CGFloat, label: String, pct: Double?, dim: Bool) {
         let alpha: CGFloat = dim ? 0.5 : 1
         NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: NSColor(white: 1, alpha: 0.5)])

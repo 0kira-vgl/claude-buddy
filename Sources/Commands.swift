@@ -141,7 +141,20 @@ enum KeyTyper {
     /// Shows macOS's own "allow in System Settings" prompt (once; after that it's up to the user).
     static func requestAccess() { _ = CGRequestPostEventAccess() }
 
-    /// Types `text` into the frontmost app, then presses Return if asked.
+    /// Presses one key (36 Return, 53 Escape) in the frontmost app.
+    static func press(_ key: CGKeyCode) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let src = CGEventSource(stateID: .hidSystemState)
+            for down in [true, false] {
+                guard let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: down) else { continue }
+                e.flags = []
+                e.post(tap: .cghidEventTap)
+                usleep(20_000)
+            }
+        }
+    }
+
+        /// Types `text` into the frontmost app, then presses Return if asked.
     static func type(_ text: String, pressReturn: Bool, done: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let src = CGEventSource(stateID: .hidSystemState)

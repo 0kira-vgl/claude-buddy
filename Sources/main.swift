@@ -54,6 +54,10 @@ final class StatusModel {
     private(set) var sessions: [Session] = []
     private var lastPoll = 0.0
     private var preview: (mood: Mood, until: Double)?
+    /// What a menu preview shows on top of the mood (activity, celebration, night...).
+    struct PreviewExtras { var activity: Activity? = nil; var celebration: Celebration = .normal
+        var night = false; var heavy = false; var workSecs: Double = 30 }
+    private var previewExtras = PreviewExtras()
     var onMoodChange: ((Mood) -> Void)?
 
     func tick() {
@@ -68,8 +72,9 @@ final class StatusModel {
         setMood(m)
     }
 
-    func startPreview(_ m: Mood) {
-        preview = (m, CACurrentMediaTime() + (m == .done ? 20 : 12))
+    func startPreview(_ m: Mood, extras: PreviewExtras = PreviewExtras()) {
+        previewExtras = extras
+        preview = (m, CACurrentMediaTime() + (m == .done ? 20 : (extras.workSecs > 600 ? 26 : 12)))
         mood = m == .idle ? .working : .idle   // force a change so the animation restarts
         lastPoll = 0
         tick()
@@ -261,34 +266,112 @@ final class StatusModel {
         let t = CACurrentMediaTime() - animStart
         let now = Date().timeIntervalSince1970
         let isPreview = preview != nil
+        let x = previewExtras
+        var heavy = isPreview ? x.heavy : false
+        if !isPreview, let pct = focusContextPct() { heavy = pct >= 80 }
         switch mood {
         case .idle:
-            return Scene(mood: .idle, t: t, title: "Ready", subtitle: "Waiting for your prompt")
+            let night = isPreview ? x.night : Self.isNight()
+            var sc = Scene(mood: .idle, t: t, title: night ? "Sleeping" : "Ready",
+                           subtitle: night ? "Waiting for your prompt · zzz" : "Waiting for your prompt")
+            sc.night = night; sc.heavy = heavy
+            return sc
         case .waiting:
             let n = waiting.count
-            return Scene(mood: .waiting, t: t, title: "Needs you",
-                         subtitle: n > 1 ? "\(n) sessions are asking for permission" : "Claude is asking for permission")
+            var sc = Scene(mood: .waiting, t: t, title: "Needs you",
+                           subtitle: n > 1 ? "\(n) sessions are asking for permission" : "Claude is asking for permission")
+            sc.heavy = heavy
+            return sc
         case .working:
             let dots = String(repeating: ".", count: Int(t * 2.5) % 4)
             let w = working.sorted { $0.updated > $1.updated }
             var sub: String
+            var activity = Activity.build, workSecs = 0.0
             if let s = w.first, !isPreview {
-                sub = "\(Self.label(for: s.tool)) · \(Self.duration(now - s.workStart))"
+                activity = Activity.from(tool: s.tool)
+                workSecs = now - s.workStart
+                sub = "\(Self.label(for: s.tool)) · \(Self.duration(workSecs))"
                 if w.count > 1 { sub += " · \(w.count) sessions" }
             } else {
-                sub = "Editing files · \(Self.duration(t))"
+                activity = x.activity ?? .build
+                workSecs = x.workSecs + t
+                sub = "\(Self.label(for: Self.sampleTool(activity))) · \(Self.duration(t))"
             }
+            if heavy { sub = "Context nearly full · " + sub }
             // A new spinner verb every few seconds, starting somewhere different each prompt.
             let seed = Int(working.first?.workStart ?? 0) % SpinnerVerbs.all.count
             let verb = SpinnerVerbs.all[(seed + Int(t / 3.2) * 11) % SpinnerVerbs.all.count]  // 11 is coprime with the count, so every verb comes up
-            return Scene(mood: .working, t: t, title: verb + dots, subtitle: sub)
+            var sc = Scene(mood: .working, t: t, title: verb + dots, subtitle: sub)
+            sc.activity = activity; sc.workSecs = workSecs; sc.heavy = heavy
+            return sc
         case .done:
             var sub = "All finished"
+            var cel = isPreview ? x.celebration : .normal
             if let s = done.max(by: { $0.since < $1.since }), !isPreview, s.workStart > 0, s.since > s.workStart {
                 sub = "Finished in \(Self.duration(s.since - s.workStart))"
+                cel = celebration(sessionId: s.id, since: s.workStart)
             }
-            return Scene(mood: .done, t: t, title: "Done!", subtitle: sub)
+            switch cel {
+            case .push: sub = "Pushed · " + sub
+            case .commit: sub = "Committed · " + sub
+            case .tests: sub = "Tests passed · " + sub
+            case .normal: break
+            }
+            var sc = Scene(mood: .done, t: t, title: "Done!", subtitle: sub)
+            sc.celebration = cel
+            return sc
         }
+    }
+
+    static func sampleTool(_ a: Activity) -> String {
+        switch a {
+        case .build: return "mcp__x"; case .read: return "Read"; case .write: return "Edit"
+        case .command: return "Bash"; case .web: return "WebFetch"; case .search: return "Grep"
+        case .agent: return "Agent"; case .think: return ""
+        }
+    }
+
+    /// 11 pm to 6 am (switch off with `defaults write com.touchbarclaude.app nightMode -bool NO`).
+    static func isNight() -> Bool {
+        guard UserDefaults.standard.object(forKey: "nightMode") as? Bool ?? true else { return false }
+        let h = Calendar.current.component(.hour, from: Date())
+        return h >= 23 || h < 6
+    }
+
+    /// Context of the session the bar is about, in percent.
+    func focusContextPct() -> Double? {
+        let (d, l) = detailInfo()
+        guard let d, d.contextTokens > 0, let lim = l?.contextLimit, lim > 0 else { return nil }
+        return 100 * Double(d.contextTokens) / Double(lim)
+    }
+
+    /// The session asking for permission (the newest one, if several).
+    var waitingSessionId: String? { waiting.max { $0.updated < $1.updated }?.id }
+
+    /// The app that hosts a session (the Claude app for its chats).
+    func hostApp(sessionId sid: String) -> NSRunningApplication? {
+        if DesktopApp.chat(forCli: sid) != nil {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: CommandCatalog.desktopBundleId).first
+        }
+        return Self.hostApp(meta(sid)) ?? focusApp()
+    }
+
+    private var celebrationCache: [String: (at: Double, kind: Celebration)] = [:]
+    /// What a finished turn achieved, from the events the hook logged (git push, commit, passing tests).
+    func celebration(sessionId sid: String, since: Double) -> Celebration {
+        let now = CACurrentMediaTime()
+        if let c = celebrationCache[sid], now - c.at < 2 { return c.kind }
+        let url = Self.dir.deletingLastPathComponent().appendingPathComponent("events/\(sid)")
+        var best = Celebration.normal
+        let rank: [Celebration: Int] = [.normal: 0, .tests: 1, .commit: 2, .push: 3]
+        for line in ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n") {
+            let parts = line.split(separator: " ")
+            guard parts.count >= 2, let ts = Double(parts[1]), ts >= since - 1 else { continue }
+            let k: Celebration = parts[0] == "push" ? .push : parts[0] == "commit" ? .commit : parts[0] == "tests" ? .tests : .normal
+            if rank[k]! > rank[best]! { best = k }
+        }
+        celebrationCache[sid] = (now, best)
+        return best
     }
 
     static func label(for tool: String) -> String {
@@ -332,6 +415,8 @@ final class MascotView: NSView {
     let model: StatusModel
     let compact: Bool
     var onTap: (() -> Void)?
+    /// Tap with its position; return true when handled (then onTap is skipped).
+    var onTapAt: ((CGPoint) -> Bool)?
     var onLongPress: (() -> Void)?
     private var swallowTap = false
     /// Full bar only: show model / context / usage instead of the status text.
@@ -344,7 +429,7 @@ final class MascotView: NSView {
         self.compact = compact
         super.init(frame: NSRect(x: 0, y: 0, width: compact ? 46 : MascotView.fullWidth, height: 30))
         wantsLayer = true
-        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedTouchTypes = .direct
         addGestureRecognizer(tap)
         let hold = NSPressGestureRecognizer(target: self, action: #selector(held(_:)))
@@ -375,8 +460,9 @@ final class MascotView: NSView {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: compact ? 46 : Self.fullWidth, height: 30) }
 
-    @objc private func tapped() {
+    @objc private func tapped(_ g: NSClickGestureRecognizer) {
         if swallowTap { swallowTap = false; return }   // the finger-up that ended a long press
+        if onTapAt?(g.location(in: self)) == true { return }
         onTap?()
     }
 
@@ -389,6 +475,14 @@ final class MascotView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
+        if model.mood == .waiting {
+            // Pulse the background orange so it's seen from the corner of the eye.
+            let t = model.scene().t
+            let k = 0.5 + 0.5 * sin(t * 2 * .pi / 1.2)
+            let a = t < 10 ? 0.12 + 0.2 * k : 0.06 + 0.08 * k
+            c.setFillColor(CGColor(srgbRed: 1, green: 0.55, blue: 0.15, alpha: CGFloat(a)))
+            c.fill(bounds)
+        }
         if showingDetails {
             Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
             let (d, l) = model.detailInfo()
@@ -402,9 +496,13 @@ final class MascotView: NSView {
             let (d, l) = model.detailInfo()
             var ctx: Double?
             if let d, d.contextTokens > 0, let lim = l?.contextLimit { ctx = 100 * Double(d.contextTokens) / Double(lim) }
-            let u = model.accountUsage()
-            QuickGauges.draw(c, bounds: bounds, context: ctx, fiveHour: u?.fiveHour,
-                             stale: u.map { Date().timeIntervalSince($0.at) > 30 * 60 } ?? true)
+            if model.mood == .waiting {
+                QuickGauges.drawAnswerButtons(c, bounds: bounds)
+            } else {
+                let u = model.accountUsage()
+                QuickGauges.draw(c, bounds: bounds, context: ctx, fiveHour: u?.fiveHour,
+                                 stale: u.map { Date().timeIntervalSince($0.at) > 30 * 60 } ?? true)
+            }
         }
     }
 }
@@ -500,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             self?.fullView.detailsUntil = CACurrentMediaTime() + 15
         }
         fullView.onTap = { [weak self] in self?.model.activateFocusApp() }
+        fullView.onTapAt = { [weak self] pt in self?.tappedStatus(at: pt) ?? false }
         fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
         setupPages()
 
@@ -519,6 +618,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             guard let self, !self.steppedAside else { return }
             if self.keepShowing || (self.autoShow && m != .idle) { self.showBar() }
             if m == .waiting { self.setPage(.status) }   // Claude needs you: show that, whatever page is up
+            if m == .waiting, self.soundWaiting { NSSound(named: "Glass")?.play() }
+            if m == .done, self.soundDone { NSSound(named: "Hero")?.play() }
         }
         model.tick()
         if onlyWithClaude && !ClaudePresence.isRunning() {
@@ -766,12 +867,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let only = menu.addItem(withTitle: "Only while Claude is running", action: #selector(toggleOnlyWithClaude(_:)), keyEquivalent: "")
         only.target = self
         only.state = onlyWithClaude ? .on : .off
+        let sw = menu.addItem(withTitle: "Sound when Claude needs you", action: #selector(toggleSoundWaiting(_:)), keyEquivalent: "")
+        sw.target = self; sw.state = soundWaiting ? .on : .off
+        let sd = menu.addItem(withTitle: "Sound when Claude finishes", action: #selector(toggleSoundDone(_:)), keyEquivalent: "")
+        sd.target = self; sd.state = soundDone ? .on : .off
         menu.addItem(.separator())
         let previewMenu = NSMenu()
-        for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done)] {
+        for (i, (title, _)) in Self.previews.enumerated() {
+            if title.isEmpty { previewMenu.addItem(.separator()); continue }
             let it = previewMenu.addItem(withTitle: title, action: #selector(preview(_:)), keyEquivalent: "")
             it.target = self
-            it.representedObject = m.rawValue
+            it.tag = i
         }
         let p = menu.addItem(withTitle: "Preview animation", action: nil, keyEquivalent: "")
         menu.setSubmenu(previewMenu, for: p)
@@ -785,6 +891,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         statusLine.title = "\(s.title.trimmingCharacters(in: CharacterSet(charactersIn: "."))) — \(s.subtitle)"
     }
 
+    var soundWaiting: Bool {
+        get { UserDefaults.standard.object(forKey: "soundWaiting") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "soundWaiting") }
+    }
+    var soundDone: Bool {
+        get { UserDefaults.standard.object(forKey: "soundDone") as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: "soundDone") }
+    }
+    @objc private func toggleSoundWaiting(_ sender: NSMenuItem) { soundWaiting.toggle(); sender.state = soundWaiting ? .on : .off }
+    @objc private func toggleSoundDone(_ sender: NSMenuItem) { soundDone.toggle(); sender.state = soundDone ? .on : .off }
+
+    /// Right side of the status page: Yes / No while Claude asks, otherwise the gauges
+    /// (tap them: /compact when the context is nearly full, else the Stats page).
+    private func tappedStatus(at pt: CGPoint) -> Bool {
+        let right = fullView.bounds.maxX
+        guard pt.x > right - QuickGauges.width - 8 else { return false }
+        if model.mood == .waiting {
+            answerPermission(approve: pt.x < right - QuickGauges.width / 2)
+        } else if let pct = model.focusContextPct(), pct >= 80 {
+            send(SlashCommand(name: "compact", kind: .builtin))
+        } else {
+            setPage(.stats)
+        }
+        return true
+    }
+
+    /// Answers the permission prompt of the waiting session: Return approves, Esc rejects.
+    private func answerPermission(approve: Bool) {
+        guard KeyTyper.allowed else { KeyTyper.requestAccess(); return }
+        guard let sid = model.waitingSessionId else { return }
+        model.activate(sessionId: sid)
+        let target = model.hostApp(sessionId: sid)
+        func attempt(_ n: Int) {
+            let front = NSWorkspace.shared.frontmostApplication
+            if let target, front?.processIdentifier == target.processIdentifier {
+                // Give the app a moment to show the chat (and its permission card) before the key.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { KeyTyper.press(approve ? 36 : 53) }
+            } else if n < 30 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attempt(n + 1) }
+            }
+        }
+        attempt(0)
+    }
+
     @objc private func toggleAuto(_ sender: NSMenuItem) {
         autoShow.toggle()
         sender.state = autoShow ? .on : .off
@@ -795,11 +945,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         sender.state = runCommands ? .on : .off
     }
 
+    private static let previews: [(String, (Mood, StatusModel.PreviewExtras))] = {
+        typealias X = StatusModel.PreviewExtras
+        return [
+            ("Idle", (.idle, X())),
+            ("Sleeping (night)", (.idle, X(night: true))),
+            ("Needs you", (.waiting, X())),
+            ("", (.idle, X())),
+            ("Working: building", (.working, X(activity: .build))),
+            ("Working: reading", (.working, X(activity: .read))),
+            ("Working: writing", (.working, X(activity: .write))),
+            ("Working: command", (.working, X(activity: .command))),
+            ("Working: web", (.working, X(activity: .web))),
+            ("Working: searching", (.working, X(activity: .search))),
+            ("Working: subagents", (.working, X(activity: .agent))),
+            ("Working: thinking", (.working, X(activity: .think))),
+            ("Coffee break (10+ min)", (.working, X(activity: .command, workSecs: 650))),
+            ("Tired and sweating (30+ min, context full)", (.working, X(activity: .build, heavy: true, workSecs: 1900))),
+            ("", (.idle, X())),
+            ("Done", (.done, X())),
+            ("Done: commit", (.done, X(celebration: .commit))),
+            ("Done: push", (.done, X(celebration: .push))),
+            ("Done: tests", (.done, X(celebration: .tests))),
+        ]
+    }()
+
     @objc private func preview(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let m = Mood(rawValue: raw) else { return }
+        guard Self.previews.indices.contains(sender.tag) else { return }
+        let (m, extras) = Self.previews[sender.tag].1
         showBar()
         setPage(.status)
-        model.startPreview(m)
+        model.startPreview(m, extras: extras)
     }
 
     private static func menuIcon() -> NSImage {
