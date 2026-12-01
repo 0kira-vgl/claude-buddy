@@ -115,7 +115,7 @@ Sessions you already had open in Terminal pick up the status line when you resta
 
 The first time you tap a command, macOS asks to let Touchbar Claude control your computer. Open **System Settings → Privacy & Security → Accessibility**, turn on **Touchbar Claude**, then tap the command again. It only ever types the command you tapped, and only once the app running Claude is in front.
 
-If you have an Apple Development certificate (any Xcode sign-in gives you one), the build is signed with it, so you only allow it once. Without one, macOS may ask again after each rebuild.
+If you have an Apple Development certificate (any Xcode sign-in gives you one), the build is signed with it, so you only allow it once. Without one, run `./make-signing-cert.sh` once before `./install.sh`: it creates a local self-signed certificate ("Touchbar Claude Local") so the permission survives rebuilds too. Otherwise macOS may ask again after each rebuild.
 
 ### Already have a status line?
 
@@ -132,7 +132,7 @@ If your script already has a line like `input=$(cat)`, add only the second line 
 
 ## Everyday use (๑'ᵕ'๑)⸝*
 
-- **Start it:** just open Claude. With `--login` it's already waiting. Without it: `open "build/Touchbar Claude.app"`
+- **Start it:** just open Claude. With `--login` it's already waiting. Without it: open **Touchbar Claude** from Applications (or Launchpad / Spotlight). The installer copies it to `/Applications`, or `~/Applications` if that isn't writable.
 - **Switch pages:** the three buttons on the right of the bar
 - **Run commands without pressing Return:** menu bar icon → Run slash commands right away
 - **Keep it on the Touch Bar even without Claude:** menu bar icon → turn off Only while Claude is running
