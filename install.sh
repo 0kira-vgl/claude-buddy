@@ -50,6 +50,8 @@ wanted = [
     ("PreToolUse", "*", "working"),
     ("PostToolUse", "*", "working"),
     ("Notification", "permission_prompt", "waiting"),
+    ("PermissionRequest", "*", "waiting"),
+    ("PostToolUseFailure", "*", "working"),
     ("Stop", None, "done"),
     ("SessionEnd", None, "end"),
 ]

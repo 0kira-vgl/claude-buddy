@@ -19,6 +19,22 @@ tool=$(printf '%s' "$tool" | tr -cd 'A-Za-z0-9_.-')
 sid=$(printf '%s' "$sid" | tr -cd 'A-Za-z0-9_-')
 f="$dir/$sid"
 
+# Milestones for the "done" celebration: a successful git push / git commit / test run.
+# PostToolUse only fires when the tool succeeded (failures go to PostToolUseFailure).
+if [ "$tool" = "Bash" ] && [ "$(field hook_event_name)" = "PostToolUse" ]; then
+  cmd=$(field tool_input.command)
+  kind=""
+  case "$cmd" in
+    *"git push"*) kind=push ;;
+    *"git commit"*) kind=commit ;;
+    *"npm test"*|*"npm run test"*|*"pnpm test"*|*"pnpm run test"*|*"yarn test"*|*"bun test"*|*pytest*|*"go test"*|*"cargo test"*|*"swift test"*|*vitest*|*jest*|*"xcodebuild test"*|*rspec*|*phpunit*|*"mix test"*|*"dotnet test"*) kind=tests ;;
+  esac
+  if [ -n "$kind" ]; then
+    mkdir -p "$HOME/.claude/claudebar/events" 2>/dev/null
+    printf '%s %s\n' "$kind" "$(date +%s)" >> "$HOME/.claude/claudebar/events/$sid"
+  fi
+fi
+
 # Remember where this session's transcript lives (the app reads model + token usage from it).
 meta="$HOME/.claude/claudebar/meta"
 transcript=$(field transcript_path); case "$transcript" in *"Could not extract"*) transcript="" ;; esac
@@ -68,7 +84,7 @@ GIT
 fi
 
 if [ "$state" = "end" ]; then
-  rm -f "$f" "$HOME/.claude/claudebar/meta/$sid"
+  rm -f "$f" "$HOME/.claude/claudebar/meta/$sid" "$HOME/.claude/claudebar/events/$sid"
   exit 0
 fi
 

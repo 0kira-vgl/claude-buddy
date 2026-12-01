@@ -58,11 +58,20 @@ struct ClaudeAccount: Equatable {
 struct AccountUsage {
     var fiveHour: Double?, fiveReset: Double?
     var week: Double?, weekReset: Double?
-    var at: Date   // when a status line last saved it
+    var at: Date   // when a status line (or the Claude app) last saved it
+    var fromDesktop = false
 
     static let statusDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/claudebar/status")
 
+    /// The newest of: a Terminal status line snapshot, or the Claude app's own usage sample.
     static func latest(now: Date = Date(), dir: URL = statusDir) -> AccountUsage? {
+        let line = fromStatusLines(now: now, dir: dir)
+        guard let app = DesktopApp.planUsage() else { return line }
+        guard let line else { return app }
+        return app.at > line.at.addingTimeInterval(60) ? app : line
+    }
+
+    static func fromStatusLines(now: Date = Date(), dir: URL = statusDir) -> AccountUsage? {
         let account = ClaudeAccount.current()
         for (url, saved) in statusFiles(dir) {
             guard ClaudeAccount.owns(url, current: account), let o = json(url), let rl = o["rate_limits"] as? [String: Any] else { continue }
@@ -288,17 +297,17 @@ enum StatsRenderer {
 
         // Plan usage: account-wide, so shown even for Claude app sessions.
         if let u {
-            func limit(_ name: String, _ used: Double, _ reset: Double, joined: Bool) {
-                let label = "\(name) ↻\(DetailsRenderer.resetIn(reset))", value = "\(Int(used.rounded()))%"
+            func limit(_ name: String, _ used: Double, _ reset: Double?, joined: Bool) {
+                let label = reset.map { "\(name) ↻\(DetailsRenderer.resetIn($0))" } ?? name, value = "\(Int(used.rounded()))%"
                 let bar = max(40, ceil(w(label, ChipRow.labelFont) - w(value, ChipRow.valueFont)) - 6)
                 row.chip(label, value, gauge: used / 100, gaugeWidth: bar, joined: joined)
             }
-            if let used = u.fiveHour, let reset = u.fiveReset { limit("5 HOURS", used, reset, joined: false) }
-            if let used = u.week, let reset = u.weekReset { limit("WEEK", used, reset, joined: u.fiveHour != nil) }
+            if let used = u.fiveHour { limit("5 HOURS", used, u.fiveReset, joined: false) }
+            if let used = u.week { limit("WEEK", used, u.weekReset, joined: u.fiveHour != nil) }
             let age = Date().timeIntervalSince(u.at)
             if age > Limits.freshFor { row.chip("AS OF", ago(age), joined: true, dim: true) }
         } else {
-            row.chip("PLAN USAGE", "send a prompt in Terminal", dim: true)
+            row.chip("PLAN USAGE", "open Usage in the Claude app", dim: true)
         }
 
         // The session the bar is about: how full its context is.
