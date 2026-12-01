@@ -348,6 +348,24 @@ final class StatusModel {
     /// The session asking for permission (the newest one, if several).
     var waitingSessionId: String? { waiting.max { $0.updated < $1.updated }?.id }
 
+    /// A few characters for small spaces (the island's right side): time at work, "!" or "✓".
+    func shortStatus() -> (String, NSColor) {
+        switch mood {
+        case .idle: return ("", .clear)
+        case .waiting: return ("!", NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1))
+        case .done: return ("✓", NSColor(srgbRed: 0.45, green: 0.85, blue: 0.5, alpha: 1))
+        case .working:
+            let secs: Double
+            if preview == nil, let s = working.max(by: { $0.updated < $1.updated }) {
+                secs = Date().timeIntervalSince1970 - s.workStart
+            } else {
+                secs = CACurrentMediaTime() - animStart
+            }
+            let s = Int(max(0, secs))
+            return (s < 60 ? "\(s)s" : s < 3600 ? "\(s / 60)m" : "\(s / 3600)h", NSColor(white: 1, alpha: 0.8))
+        }
+    }
+
     /// The app that hosts a session (the Claude app for its chats).
     func hostApp(sessionId sid: String) -> NSRunningApplication? {
         if DesktopApp.chat(forCli: sid) != nil {
@@ -412,6 +430,7 @@ enum SpinnerVerbs {
 // MARK: - Views
 
 final class MascotView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // clickable in the island
     let model: StatusModel
     let compact: Bool
     var onTap: (() -> Void)?
@@ -490,19 +509,11 @@ final class MascotView: NSView {
         } else if compact {
             Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: true)
         } else {
+            // While Claude asks for permission, Yes / No take the right side; otherwise the status has it all.
             var left = bounds
-            left.size.width -= QuickGauges.width + 8
+            if model.mood == .waiting { left.size.width -= QuickGauges.width + 8 }
             Renderer.draw(c, bounds: left, scene: model.scene(), compact: false)
-            let (d, l) = model.detailInfo()
-            var ctx: Double?
-            if let d, d.contextTokens > 0, let lim = l?.contextLimit { ctx = 100 * Double(d.contextTokens) / Double(lim) }
-            if model.mood == .waiting {
-                QuickGauges.drawAnswerButtons(c, bounds: bounds)
-            } else {
-                let u = model.accountUsage()
-                QuickGauges.draw(c, bounds: bounds, context: ctx, fiveHour: u?.fiveHour,
-                                 stale: u.map { Date().timeIntervalSince($0.at) > 30 * 60 } ?? true)
-            }
+            if model.mood == .waiting { QuickGauges.drawAnswerButtons(c, bounds: bounds) }
         }
     }
 }
@@ -602,15 +613,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
         setupPages()
 
-        bar = NSTouchBar()
-        bar.delegate = self
-        bar.defaultItemIdentifiers = [mainId, navId]
+        if useScreenTop {
+            // No Touch Bar (or you'd rather see it on screen): the same pages live in the island instead.
+            island = Island(model: model, pageHost: pageHost, nav: nav, pageWidth: MascotView.fullWidth, navWidth: Self.navWidth)
+        } else {
+            bar = NSTouchBar()
+            bar.delegate = self
+            bar.defaultItemIdentifiers = [mainId, navId]
 
-        let tray = NSCustomTouchBarItem(identifier: trayId)
-        tray.view = trayView
-        PrivateTouchBar.addSystemTrayItem(tray)
-        PrivateTouchBar.setControlStripPresence(trayId, true)
-        PrivateTouchBar.showCloseBox(false)   // no ✕: hide the bar from the menu bar icon instead
+            let tray = NSCustomTouchBarItem(identifier: trayId)
+            tray.view = trayView
+            PrivateTouchBar.addSystemTrayItem(tray)
+            PrivateTouchBar.setControlStripPresence(trayId, true)
+            PrivateTouchBar.showCloseBox(false)   // no ✕: hide the bar from the menu bar icon instead
+        }
 
         setupMenuBar()
 
@@ -618,6 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             guard let self, !self.steppedAside else { return }
             if self.keepShowing || (self.autoShow && m != .idle) { self.showBar() }
             if m == .waiting { self.setPage(.status) }   // Claude needs you: show that, whatever page is up
+            self.island?.moodChanged(m)
             if m == .waiting, self.soundWaiting { NSSound(named: "Glass")?.play() }
             if m == .done, self.soundDone { NSSound(named: "Hero")?.play() }
         }
@@ -670,8 +687,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     private func sleep() {
         asleep = true
         goneSince = nil
-        PrivateTouchBar.minimize(bar)
-        PrivateTouchBar.setControlStripPresence(trayId, false)
+        if let island {
+            island.hide()
+        } else {
+            PrivateTouchBar.minimize(bar)
+            PrivateTouchBar.setControlStripPresence(trayId, false)
+        }
         statusItem.isVisible = false
         timer?.invalidate()
         timer = nil
@@ -680,7 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func wake() {
         asleep = false
-        PrivateTouchBar.setControlStripPresence(trayId, true)
+        if island == nil { PrivateTouchBar.setControlStripPresence(trayId, true) }
         statusItem.isVisible = true
         model.tick()
         startAnimating()
@@ -701,7 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func frame() {
         model.tick()
-        checkScreenshot()
+        if let island { island.tick() } else { checkScreenshot() }
         switch page {
         case .status: fullView.needsDisplay = true
         case .stats:
@@ -737,7 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             ])
         }
 
-        nav = NSSegmentedControl(labels: ["", "", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
+        nav = FirstClickSegmentedControl(labels: ["", "", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
         nav.setImage(Self.menuIcon(), forSegment: 0)
         if let list = NSImage(systemSymbolName: "rectangle.stack.fill", accessibilityDescription: "Sessions") {
             nav.setImage(list, forSegment: 1)
@@ -790,7 +811,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     private func send(_ cmd: SlashCommand) {
         guard KeyTyper.allowed else {
             KeyTyper.requestAccess()
-            commandsPage.toast("Allow Touchbar Claude in Settings → Privacy & Security → Accessibility, then tap again", seconds: 5)
+            commandsPage.toast("Allow Claude Buddy in Settings → Privacy & Security → Accessibility, then tap again", seconds: 5)
             return
         }
         guard let app = model.commandTarget().app else {
@@ -821,9 +842,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     @objc func showBar() {
         guard !asleep else { return }
-        PrivateTouchBar.present(bar, trayId: trayId)
+        if let island { island.show() } else { PrivateTouchBar.present(bar, trayId: trayId) }
     }
-    @objc func hideBar() { PrivateTouchBar.minimize(bar) }
+    @objc func hideBar() {
+        if let island { island.hide() } else { PrivateTouchBar.minimize(bar) }
+    }
+
+    // MARK: Touch Bar or top of screen
+
+    var island: Island?
+    /// Show Claude Buddy at the top of the screen (the island) instead of on the Touch Bar.
+    /// Always on for Macs without a Touch Bar.
+    var useScreenTop: Bool {
+        get { !Hardware.hasTouchBar || (UserDefaults.standard.object(forKey: "useScreenTop") as? Bool ?? false) }
+        set { UserDefaults.standard.set(newValue, forKey: "useScreenTop") }
+    }
+
+    @objc private func toggleScreenTop(_ sender: NSMenuItem) {
+        useScreenTop.toggle()
+        relaunch()
+    }
+
+    /// Switching between the Touch Bar and the island takes a fresh start.
+    private func relaunch() {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
 
     @objc private func toggleKeep(_ sender: NSMenuItem) {
         keepShowing.toggle()
@@ -852,8 +899,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         statusLine.isEnabled = false
         menu.addItem(statusLine)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Show on Touch Bar", action: #selector(showBar), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Hide from Touch Bar", action: #selector(hideBar), keyEquivalent: "").target = self
+        menu.addItem(withTitle: useScreenTop ? "Show Claude Buddy" : "Show on Touch Bar", action: #selector(showBar), keyEquivalent: "").target = self
+        menu.addItem(withTitle: useScreenTop ? "Hide Claude Buddy" : "Hide from Touch Bar", action: #selector(hideBar), keyEquivalent: "").target = self
+        if Hardware.hasTouchBar {
+            let top = menu.addItem(withTitle: "Show at top of screen instead", action: #selector(toggleScreenTop(_:)), keyEquivalent: "")
+            top.target = self
+            top.state = useScreenTop ? .on : .off
+        }
+        if useScreenTop { keepItem.title = "Keep showing" }
         keepItem.action = #selector(toggleKeep(_:))
         keepItem.target = self
         keepItem.state = keepShowing ? .on : .off
@@ -882,7 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let p = menu.addItem(withTitle: "Preview animation", action: nil, keyEquivalent: "")
         menu.setSubmenu(previewMenu, for: p)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Touchbar Claude", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Claude Buddy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
 
@@ -902,18 +955,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     @objc private func toggleSoundWaiting(_ sender: NSMenuItem) { soundWaiting.toggle(); sender.state = soundWaiting ? .on : .off }
     @objc private func toggleSoundDone(_ sender: NSMenuItem) { soundDone.toggle(); sender.state = soundDone ? .on : .off }
 
-    /// Right side of the status page: Yes / No while Claude asks, otherwise the gauges
-    /// (tap them: /compact when the context is nearly full, else the Stats page).
+    /// Right side of the status page while Claude asks for permission: Yes / No.
+    /// Anywhere else (and at any other time) a tap jumps to the session.
     private func tappedStatus(at pt: CGPoint) -> Bool {
         let right = fullView.bounds.maxX
-        guard pt.x > right - QuickGauges.width - 8 else { return false }
-        if model.mood == .waiting {
-            answerPermission(approve: pt.x < right - QuickGauges.width / 2)
-        } else if let pct = model.focusContextPct(), pct >= 80 {
-            send(SlashCommand(name: "compact", kind: .builtin))
-        } else {
-            setPage(.stats)
-        }
+        guard model.mood == .waiting, pt.x > right - QuickGauges.width - 8 else { return false }
+        answerPermission(approve: pt.x < right - QuickGauges.width / 2)
         return true
     }
 
@@ -976,6 +1023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         showBar()
         setPage(.status)
         model.startPreview(m, extras: extras)
+        island?.peek(m == .done ? 20 : 12)   // open the island for as long as the preview plays
     }
 
     private static func menuIcon() -> NSImage {

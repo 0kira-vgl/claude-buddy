@@ -272,6 +272,7 @@ final class CommandsPage: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDele
 }
 
 final class CommandItemView: NSScrubberItemView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // clickable in the island
     var command: SlashCommand? { didSet { needsDisplay = true } }
     private static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
     private static let padding: CGFloat = 12

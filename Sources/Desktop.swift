@@ -86,26 +86,14 @@ enum DesktopApp {
     }
 }
 
-// MARK: - Compact gauges at the right of the status page
+// MARK: - Yes / No at the right of the status page while Claude asks for permission
 
 enum QuickGauges {
     static let width: CGFloat = 92
-    private static let labelFont = NSFont.systemFont(ofSize: 8.5, weight: .bold)
-    private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
-
     static func color(_ pct: Double) -> NSColor {
         pct >= 0.9 ? NSColor(srgbRed: 1, green: 0.36, blue: 0.33, alpha: 1)
             : pct >= 0.7 ? NSColor(srgbRed: 1, green: 0.78, blue: 0.27, alpha: 1)
             : NSColor(srgbRed: 0.85, green: 0.47, blue: 0.34, alpha: 1)   // Claude clay
-    }
-
-    /// Two rows: "CTX ▬▬▬ 23%" and "5H ▬▬▬ 8%". Missing values show "–".
-    static func draw(_ c: CGContext, bounds: CGRect, context: Double?, fiveHour: Double?, stale: Bool) {
-        let x = bounds.maxX - width
-        c.setFillColor(CGColor(gray: 1, alpha: 0.15))
-        c.fill(CGRect(x: x - 6, y: bounds.minY + 5, width: 1, height: bounds.height - 10))
-        row(c, x: x, y: bounds.minY + 1, label: "CTX", pct: context, dim: false)
-        row(c, x: x, y: bounds.minY + 15, label: "5H", pct: fiveHour, dim: stale)
     }
 
     /// While Claude asks for permission: "Yes" (Return) and "No" (Esc) in the gauges' place.
@@ -122,26 +110,6 @@ enum QuickGauges {
             let sz = s.size()
             s.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2))
         }
-    }
-
-    private static func row(_ c: CGContext, x: CGFloat, y: CGFloat, label: String, pct: Double?, dim: Bool) {
-        let alpha: CGFloat = dim ? 0.5 : 1
-        NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: NSColor(white: 1, alpha: 0.5)])
-            .draw(at: NSPoint(x: x, y: y + 1.5))
-        let barX = x + 24, barW: CGFloat = 32, barY = y + 5.5
-        c.setFillColor(CGColor(gray: 1, alpha: 0.18))
-        c.fill(CGRect(x: barX, y: barY, width: barW, height: 3.5))
-        let text: String
-        if let pct {
-            let p = max(0, min(1, pct / 100))
-            c.setFillColor(color(p).withAlphaComponent(alpha).cgColor)
-            c.fill(CGRect(x: barX, y: barY, width: max(1.5, barW * p), height: 3.5))
-            text = "\(Int(pct.rounded()))%"
-        } else {
-            text = "–"
-        }
-        NSAttributedString(string: text, attributes: [.font: valueFont, .foregroundColor: NSColor(white: 1, alpha: 0.95 * alpha)])
-            .draw(at: NSPoint(x: barX + barW + 5, y: y))
     }
 }
 
@@ -223,6 +191,7 @@ final class SessionsPage: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDele
 }
 
 final class SessionItemView: NSScrubberItemView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }   // clickable in the island
     var entry: SessionEntry? { didSet { needsDisplay = true } }
     private static let font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
     private static let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
