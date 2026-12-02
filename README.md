@@ -10,7 +10,7 @@ A little Claude guy that shows what **Claude Code** is doing, puts **every slash
 |:---:|:---:|
 | <img width="430" alt="Claude Buddy at the top of a Mac screen, open" src="docs/images/island-open.png" /> | <img width="400" alt="Claude Buddy above the Windows taskbar, open" src="docs/images/windows-open.png" /> |
 
-| 🍎 **Mac** | 🪟 **Windows** (beta) |
+| **Mac** | **Windows** (beta) |
 |---|---|
 | `git clone https://github.com/SyedAliAsghar-512/claude-buddy.git && cd claude-buddy && ./install.sh --login` · [details](#install-on-a-mac) | **[⬇ Download ClaudeBuddy.exe](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.2.0-beta/ClaudeBuddy.exe)** and open it · [details](#install-on-windows) |
 
@@ -221,6 +221,6 @@ Building the Windows app yourself: `dotnet publish windows/ClaudeBuddy/ClaudeBud
 
 ## License
 
-Original [Touchbar Claude](https://github.com/nokzon/touchbar-claude) made by [Janelle Tan](https://github.com/nokzon). Claude Buddy by [@SyedAliAsghar-512](https://github.com/SyedAliAsghar-512), with contributions from [@ismoil3](https://github.com/ismoil3) and [@alandany47](https://github.com/alandany47). Released under the [MIT License](LICENSE).
+Original [Touchbar Claude](https://github.com/nokzon/touchbar-claude) made by [Janelle Tan](https://github.com/nokzon). Claude Buddy by [@SyedAliAsghar-512](https://github.com/SyedAliAsghar-512). Released under the [MIT License](LICENSE).
 
 If you share or build on this, please keep the copyright notice and link back to both.
