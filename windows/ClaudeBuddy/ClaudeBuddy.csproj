@@ -18,7 +18,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>Claude Buddy</Product>
     <AssemblyTitle>Claude Buddy</AssemblyTitle>
-    <Version>1.0.0</Version>
+    <Version>0.2.0</Version>
+    <InformationalVersion>0.2.0-beta</InformationalVersion>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- WPF takes its per-monitor DPI setting from app.manifest; this warning is for WinForms-only apps -->

@@ -9,7 +9,7 @@ namespace ClaudeBuddy;
 
 public sealed class Options
 {
-    public bool Always, NoSetup, Expanded, JustInstalled;
+    public bool Always, NoSetup, Expanded, JustInstalled, Update, JustUpdated;
     public string? Dock, Preview, SnapshotDir;
 
     /// --always        show even while Claude isn't running
@@ -27,6 +27,8 @@ public sealed class Options
                 case "--no-setup": o.NoSetup = true; break;
                 case "--expanded": o.Expanded = true; break;
                 case "--installed": o.JustInstalled = true; break;
+                case "--update": o.Update = true; break;
+                case "--updated": o.JustUpdated = true; break;
                 case "--dock" when i + 1 < args.Length: o.Dock = args[++i]; break;
                 case "--preview" when i + 1 < args.Length: o.Preview = args[++i]; break;
                 case "--snapshot" when i + 1 < args.Length: o.SnapshotDir = args[++i]; break;
@@ -46,6 +48,9 @@ public static class Program
         if (args.Length >= 1 && args[0] == "--statusline") return Hook.StatusLine();
         if (args.Length >= 1 && args[0] == "--connect") { Setup.ConnectHooks(); return 0; }
         if (args.Length >= 1 && args[0] == "--disconnect") { Setup.DisconnectHooks(); return 0; }
+        // For the tests: what the update check finds, and typing into whatever window is in front.
+        if (args.Length >= 2 && args[0] == "--check-update") return CheckUpdate(args[1]);
+        if (args.Length >= 2 && args[0] == "--type") { Thread.Sleep(800); Keyboard.Type(args[1]); return 0; }
 
         var o = Options.Parse(args);
         if (o.SnapshotDir != null) return Snapshot.Run(o.SnapshotDir);
@@ -54,6 +59,18 @@ public static class Program
         using var single = new Mutex(true, @"Local\ClaudeBuddy", out bool first);
         if (!first) return 0;   // already running
         return new TrayApp(o).Run();
+    }
+
+    static int CheckUpdate(string outFile)
+    {
+        try
+        {
+            var r = Updater.CheckAsync().GetAwaiter().GetResult();
+            File.WriteAllText(outFile, r == null ? $"up-to-date {Updater.CurrentLabel}"
+                : $"available {r.Tag} {r.Version} {r.Size} {r.Sha256 ?? "no-sha"} {r.Url}");
+            return 0;
+        }
+        catch (Exception e) { File.WriteAllText(outFile, "error " + e.Message); return 1; }
     }
 }
 
@@ -73,14 +90,28 @@ public static class Snapshot
             ("open-reading-top", Mood.Working, "read", "normal", true, true, 2.0),
             ("open-waiting", Mood.Waiting, "command", "normal", true, false, 0.6),
             ("open-done-push", Mood.Done, "command", "push", true, false, 1.2),
+            ("open-commands", Mood.Working, "command", "normal", true, false, 1.5),
+            ("open-stats", Mood.Working, "command", "normal", true, false, 1.5),
         };
         foreach (var s in shots)
         {
             model.StartPreview(s.mood, s.activity, s.celebration, 999);
             var scene = model.Scene() with { T = s.t };   // a fixed moment, so pictures are repeatable
             var view = new PillView(sprites);
-            view.SetDock(s.top);
+            view.SetRoundTop(!s.top);
             view.SetExpanded(s.open, false);
+            if (s.name == "open-commands")
+            {
+                view.SetPage(Page.Commands);
+                view.SetCommands(CommandCatalog.Load(false, new[] { "deploy" }));
+            }
+            if (s.name == "open-stats")
+            {
+                view.SetPage(Page.Stats);
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                view.SetStats(new Usage.Plan(34, now + 2 * 3600 + 900, 71, now + 3 * 86400, DateTime.UtcNow),
+                              new Context.Info(412_000, 1_000_000, "claude-opus"), new TodayStats.Totals(18_400_000, 27, 4));
+            }
             view.Show(scene);
             var size = s.open ? PillView.OpenSize : PillView.ClosedSize;
             view.Measure(size);

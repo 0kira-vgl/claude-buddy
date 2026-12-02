@@ -181,24 +181,6 @@ final class StatusModel {
         return 100 * Double(d.contextTokens) / Double(limit)
     }
 
-    /// Every live session for the Sessions page: needs-you first, then working, then the rest, newest first.
-    func sessionEntries() -> [SessionEntry] {
-        let order = ["waiting": 0, "working": 1, "done": 2]
-        let now = Date().timeIntervalSince1970
-        return sessions
-            .filter { $0.id != "default" && !($0.state == "working" && now - $0.updated > Self.staleWorking) }   // "default": a hook call that had no session id
-            .sorted { (order[$0.state] ?? 3, -$0.updated) < (order[$1.state] ?? 3, -$1.updated) }
-            .map { s in
-                let chat = DesktopApp.chat(forCli: s.id)
-                let lines = meta(s.id)
-                var title = chat?.title ?? ""
-                if title.isEmpty { title = lines.count > 4 ? lines[4] : ((lines.count > 1 ? lines[1] : "") as NSString).lastPathComponent }
-                let state = (s.state == "done" && now - s.since > Self.doneHold) ? "idle" : s.state
-                return SessionEntry(id: s.id, state: state, title: title, contextPct: contextPct(sessionId: s.id),
-                                    desktopLocalId: chat?.localId)
-            }
-    }
-
     /// The hook's notes on a session: transcript, cwd, app, ancestor pids, project, branch, project commands.
     func meta(_ sid: String) -> [String] {
         let url = Self.dir.deletingLastPathComponent().appendingPathComponent("meta/\(sid)")
@@ -458,12 +440,12 @@ final class MascotView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Room for the page + the page switcher (112). The 15"/16" Touch Bar has 660 pt for apps; the 13" one
+    /// Room for the page + the page switcher (100 + 8). The 15"/16" Touch Bar has 660 pt for apps; the 13" one
     /// (2008 px, not 2170) about 81 pt less, and the switcher buttons would be dropped if the page didn't shrink.
     /// Override with `defaults write com.touchbarclaude.app pageWidth -float <pt>`.
     static let fullWidth: CGFloat = {
         if let w = UserDefaults.standard.object(forKey: "pageWidth") as? Double, w >= 300 { return CGFloat(w) }
-        return smallTouchBar ? 439 : 524
+        return smallTouchBar ? 467 : 552
     }()
 
     /// 13-inch MacBook Pros with a Touch Bar (2016-2022).
@@ -531,15 +513,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     var statusItem: NSStatusItem!
 
     // Pages: the mascot (status), "/" (slash commands) and stats, switched from the right of the bar.
-    enum Page: Int { case status, sessions, commands, stats }
+    enum Page: Int { case status, commands, stats }
     private(set) var page: Page = .status
     let pageHost = NSView()
     let commandsPage = CommandsPage(frame: .zero)
     let today = TodayStats()
     var statsView: StatsView!
     var nav: NSSegmentedControl!
-    static let navWidth: CGFloat = 128
-    let sessionsPage = SessionsPage(frame: .zero)
+    static let navWidth: CGFloat = 100
 
     /// Press Return after typing a command (off: it's typed and you press Return yourself).
     var runCommands: Bool {
@@ -646,6 +627,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             showBar()
         }
         watchForClaude()
+        updater.onChange = { [weak self] in self?.refreshUpdateUI() }
+        updater.start()
     }
 
     // MARK: Only while Claude is running
@@ -729,25 +712,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             today.refresh(ifOlderThan: 15)
             statsView.needsDisplay = true
         case .commands: break
-        case .sessions:
-            let now = CACurrentMediaTime()
-            if now - lastSessionsRefresh > 1 { lastSessionsRefresh = now; sessionsPage.setEntries(model.sessionEntries()) }
         }
         trayView.needsDisplay = true
     }
 
     // MARK: Pages
 
-    private var lastSessionsRefresh = 0.0
-
     private func setupPages() {
         statsView = StatsView(model: model, today: today)
         commandsPage.onPick = { [weak self] cmd in self?.send(cmd) }
-        sessionsPage.onPick = { [weak self] e in self?.model.activate(sessionId: e.id) }
         pageHost.translatesAutoresizingMaskIntoConstraints = false
         pageHost.widthAnchor.constraint(equalToConstant: MascotView.fullWidth).isActive = true
         pageHost.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        for v in [fullView!, sessionsPage, commandsPage, statsView!] as [NSView] {
+        for v in [fullView!, commandsPage, statsView!] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             pageHost.addSubview(v)
             NSLayoutConstraint.activate([
@@ -758,21 +735,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             ])
         }
 
-        nav = FirstClickSegmentedControl(labels: ["", "", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
+        // Three pages: the mascot (status), "/" (slash commands) and stats.
+        nav = FirstClickSegmentedControl(labels: ["", "/", ""], trackingMode: .selectOne, target: self, action: #selector(navChanged(_:)))
         nav.setImage(Self.menuIcon(), forSegment: 0)
-        if let list = NSImage(systemSymbolName: "rectangle.stack.fill", accessibilityDescription: "Sessions") {
-            nav.setImage(list, forSegment: 1)
-        } else {
-            nav.setLabel("≡", forSegment: 1)
-        }
         if let chart = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "Stats") {
-            nav.setImage(chart, forSegment: 3)
+            nav.setImage(chart, forSegment: 2)
         } else {
-            nav.setLabel("Stats", forSegment: 3)
+            nav.setLabel("Stats", forSegment: 2)
         }
-        nav.setLabel("/", forSegment: 2)
+        nav.setLabel("/", forSegment: 1)
         nav.font = .systemFont(ofSize: 17, weight: .semibold)
-        for i in 0..<4 { nav.setWidth((Self.navWidth - 10) / 4, forSegment: i) }
+        for i in 0..<3 { nav.setWidth((Self.navWidth - 8) / 3, forSegment: i) }
         nav.widthAnchor.constraint(equalToConstant: Self.navWidth).isActive = true
         setPage(.status)
     }
@@ -781,13 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         page = p
         fullView.isHidden = p != .status
         commandsPage.isHidden = p != .commands
-        sessionsPage.isHidden = p != .sessions
         statsView.isHidden = p != .stats
         nav.selectedSegment = p.rawValue
         switch p {
         case .commands: loadCommands()
         case .stats: today.refresh(ifOlderThan: 5)
-        case .sessions: lastSessionsRefresh = CACurrentMediaTime(); sessionsPage.setEntries(model.sessionEntries())
         case .status: break
         }
     }
@@ -898,6 +869,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         menu.delegate = self
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        // Shown only while an update is waiting.
+        updateItem.action = #selector(updateNow)
+        updateItem.target = self
+        updateItem.isHidden = true
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: useScreenTop ? "Show Claude Buddy" : "Show on Touch Bar", action: #selector(showBar), keyEquivalent: "").target = self
         menu.addItem(withTitle: useScreenTop ? "Hide Claude Buddy" : "Hide from Touch Bar", action: #selector(hideBar), keyEquivalent: "").target = self
@@ -935,6 +911,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         let p = menu.addItem(withTitle: "Preview animation", action: nil, keyEquivalent: "")
         menu.setSubmenu(previewMenu, for: p)
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        autoUpdateItem.action = #selector(toggleAutoUpdate(_:))
+        autoUpdateItem.target = self
+        autoUpdateItem.state = updater.automatic ? .on : .off
+        menu.addItem(autoUpdateItem)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Claude Buddy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
@@ -942,6 +924,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     func menuWillOpen(_ menu: NSMenu) {
         let s = model.scene()
         statusLine.title = "\(s.title.trimmingCharacters(in: CharacterSet(charactersIn: "."))) — \(s.subtitle)"
+        refreshUpdateUI()
+    }
+
+    // MARK: Updates
+
+    let updater = Updater()
+    let updateItem = NSMenuItem(title: "Update Claude Buddy…", action: nil, keyEquivalent: "")
+    let autoUpdateItem = NSMenuItem(title: "Check for updates automatically", action: nil, keyEquivalent: "")
+
+    private func refreshUpdateUI() {
+        if updater.busy {
+            updateItem.title = "Updating Claude Buddy… (it restarts when ready)"
+            updateItem.isEnabled = false
+        } else if case .available(let n) = updater.state {
+            updateItem.title = "Update Claude Buddy… (\(n) new change\(n == 1 ? "" : "s"))"
+            updateItem.isEnabled = true
+        }
+        updateItem.isHidden = !(updater.available || updater.busy)
+        // A dot on the menu bar icon while an update is waiting.
+        statusItem.button?.image = updater.available ? Self.menuIconWithDot() : Self.menuIcon()
+    }
+
+    /// Asks first, then pulls the new version, rebuilds and restarts (install.sh does the restart).
+    @objc private func updateNow() {
+        let a = NSAlert()
+        a.messageText = "Update Claude Buddy?"
+        a.informativeText = "It gets the latest version from GitHub (git pull), rebuilds it and restarts. That takes about a minute."
+        a.addButton(withTitle: "Update")
+        a.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        updater.update { [weak self] why in
+            self?.refreshUpdateUI()
+            let e = NSAlert()
+            e.messageText = "Claude Buddy couldn't update"
+            e.informativeText = why + "\n\nThe full log is in ~/.claude/claudebar/update.log."
+            NSApp.activate(ignoringOtherApps: true)
+            e.runModal()
+        }
+        refreshUpdateUI()
+    }
+
+    @objc private func checkForUpdates() {
+        updater.check { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .available: self.updateNow()
+            case .upToDate:
+                let a = NSAlert()
+                a.messageText = "Claude Buddy is up to date"
+                a.informativeText = self.updater.version.isEmpty ? "" : "You have the latest version (\(self.updater.version))."
+                NSApp.activate(ignoringOtherApps: true)
+                a.runModal()
+            case .failed(let why):
+                let a = NSAlert()
+                a.messageText = "Couldn't check for updates"
+                a.informativeText = why
+                NSApp.activate(ignoringOtherApps: true)
+                a.runModal()
+            case .unknown: break
+            }
+        }
+    }
+
+    @objc private func toggleAutoUpdate(_ sender: NSMenuItem) {
+        updater.automatic.toggle()
+        sender.state = updater.automatic ? .on : .off
+    }
+
+    private static func menuIconWithDot() -> NSImage {
+        let base = menuIcon()
+        let img = NSImage(size: base.size, flipped: true) { r in
+            base.draw(in: r)
+            NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: r.maxX - 8, y: 0, width: 8, height: 8)).fill()
+            return true
+        }
+        return img
     }
 
     var soundWaiting: Bool {

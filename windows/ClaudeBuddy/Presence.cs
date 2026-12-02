@@ -17,10 +17,17 @@ public static class Presence
     }
 }
 
-/// Brings the app running Claude to the front: the Claude app, VS Code, Windows Terminal or a console.
+/// Finds and brings forward the app running Claude: the Claude app, VS Code, Windows Terminal or a console.
 public static class Host
 {
     public static void Activate(string? sessionId)
+    {
+        var h = Find(sessionId);
+        if (h != IntPtr.Zero) Focus(h);
+    }
+
+    /// The main window of the app hosting a session (from what the hook noted), or the likeliest one.
+    public static IntPtr Find(string? sessionId)
     {
         var meta = sessionId == null ? Array.Empty<string>() : StatusModel.Meta(sessionId);
         string entry = meta.Length > 7 ? meta[7] : "", host = meta.Length > 8 ? meta[8] : "";
@@ -35,13 +42,17 @@ public static class Host
                 using (p)
                 {
                     var h = p.MainWindowHandle;   // claude.exe has one only for the desktop app
-                    if (h == IntPtr.Zero) continue;
-                    if (IsIconic(h)) ShowWindow(h, 9 /* SW_RESTORE */);
-                    SetForegroundWindow(h);
-                    return;
+                    if (h != IntPtr.Zero) return h;
                 }
             }
         }
+        return IntPtr.Zero;
+    }
+
+    public static void Focus(IntPtr h)
+    {
+        if (IsIconic(h)) ShowWindow(h, 9 /* SW_RESTORE */);
+        SetForegroundWindow(h);
     }
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);

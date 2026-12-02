@@ -39,6 +39,13 @@ public static class Setup
     {
         if (o.NoSetup) return true;
         var me = Environment.ProcessPath ?? "";
+        if (o.Update && !SamePath(me, Paths.InstalledExe))
+        {
+            // A downloaded update: replace the installed copy (no questions, you said yes already) and restart.
+            ReplaceInstalled(me);
+            Process.Start(new ProcessStartInfo(Paths.InstalledExe, "--updated") { UseShellExecute = false });
+            return false;
+        }
         if (!SamePath(me, Paths.InstalledExe))
         {
             var answer = System.Windows.MessageBox.Show(
@@ -50,14 +57,7 @@ public static class Setup
                 "Claude Buddy", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
             if (answer != System.Windows.MessageBoxResult.Yes) return false;
 
-            // An older Claude Buddy may be running from the install folder: replace it.
-            foreach (var p in Process.GetProcessesByName("ClaudeBuddy"))
-            {
-                if (p.Id == Environment.ProcessId) continue;
-                try { p.Kill(); p.WaitForExit(3000); } catch { }
-            }
-            Directory.CreateDirectory(Paths.InstallDir);
-            File.Copy(me, Paths.InstalledExe, overwrite: true);
+            ReplaceInstalled(me);
             Settings.Set("Connected", true);
             Settings.Set("StartAtLogin", true);
             Process.Start(new ProcessStartInfo(Paths.InstalledExe, "--installed") { UseShellExecute = false });
@@ -67,6 +67,25 @@ public static class Setup
         if (Settings.Get("Connected", false)) ConnectHooks();
         SetStartAtLogin(Settings.Get("StartAtLogin", true));
         return true;
+    }
+
+    /// Stops any running Claude Buddy (an older one in the install folder) and copies this one in its place.
+    static void ReplaceInstalled(string me)
+    {
+        foreach (var p in Process.GetProcessesByName("ClaudeBuddy"))
+        {
+            using (p)
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                try { p.Kill(); p.WaitForExit(5000); } catch { }
+            }
+        }
+        Directory.CreateDirectory(Paths.InstallDir);
+        for (int i = 0; ; i++)
+        {
+            try { File.Copy(me, Paths.InstalledExe, overwrite: true); return; }
+            catch (IOException) when (i < 20) { System.Threading.Thread.Sleep(250); }   // the old one may take a moment to let go
+        }
     }
 
     static bool SamePath(string a, string b) =>

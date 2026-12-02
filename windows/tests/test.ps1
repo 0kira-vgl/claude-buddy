@@ -78,7 +78,36 @@ Check (($all -notmatch 'ClaudeBuddy') -and (@($s.hooks.Stop).Count -eq 1) -and $
 # --- Pictures of the pill, rendered by the app --------------------------------------------------------
 $p = Start-Process -FilePath $Exe -ArgumentList @('--snapshot', (Join-Path $Out 'render')) -Wait -PassThru
 $renders = @(Get-ChildItem (Join-Path $Out 'render') -Filter *.png -ErrorAction SilentlyContinue)
-Check ($p.ExitCode -eq 0 -and $renders.Count -eq 6) "renders the pill states ($($renders.Count) pictures)"
+Check ($p.ExitCode -eq 0 -and $renders.Count -eq 8) "renders the pill states, Commands and Stats pages included ($($renders.Count) pictures)"
+
+# --- Updates: what the check finds on GitHub ---------------------------------------------------------------
+$res = Join-Path $tmp 'update.txt'
+Start-Process -FilePath $Exe -ArgumentList @('--check-update', $res) -Wait -NoNewWindow | Out-Null
+$found = (Get-Content $res -Raw).Trim()
+Write-Host "      update check as this version: $found"
+Check ($found -match '^up-to-date ') 'update check: this version is the newest'
+$env:CLAUDE_BUDDY_PRETEND_VERSION = '0.0.1'
+Start-Process -FilePath $Exe -ArgumentList @('--check-update', $res) -Wait -NoNewWindow | Out-Null
+Remove-Item Env:CLAUDE_BUDDY_PRETEND_VERSION
+$found = (Get-Content $res -Raw).Trim()
+Write-Host "      update check as 0.0.1: $found"
+Check ($found -match '^available windows-v\d+\.\d+\.\d+\S* \S+ \d+ [0-9a-f]{64} https://github.com/') 'update check: an older version finds the release, its size and SHA-256'
+
+# --- Typing into the window in front (slash commands) ------------------------------------------------------
+Add-Type -AssemblyName System.Windows.Forms
+$np = Start-Process notepad -PassThru
+Start-Sleep -Seconds 2
+(New-Object -ComObject WScript.Shell).AppActivate($np.Id) | Out-Null
+Start-Sleep -Milliseconds 500
+Start-Process -FilePath $Exe -ArgumentList @('--type', '/compact') -Wait -NoNewWindow | Out-Null
+Start-Sleep -Milliseconds 400
+Set-Clipboard -Value 'nothing'
+[System.Windows.Forms.SendKeys]::SendWait('^a^c')
+Start-Sleep -Milliseconds 400
+$typed = (Get-Clipboard -Raw)
+Write-Host "      Notepad says: $typed"
+Check ($typed -match '/compact') 'types a slash command into the window in front'
+Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
 
 # --- The real app on the desktop ------------------------------------------------------------------------
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -104,6 +133,54 @@ foreach ($case in @(@{ name = 'desktop-closed'; argv = @('--no-setup', '--always
     if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
     Start-Sleep -Seconds 1
 }
+
+# --- Mouse: hover opens it, the page buttons work, and it can be dragged anywhere ---------------------------
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
+  public static void Down() { mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); }
+  public static void Up() { mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); Down(); System.Threading.Thread.Sleep(80); Up(); }
+}
+'@
+$reg = 'HKCU:\Software\ClaudeBuddy'
+Remove-ItemProperty -Path $reg -Name Dock, PillX, PillY, PillAnchor -ErrorAction SilentlyContinue
+$app = Start-Process -FilePath $Exe -ArgumentList @('--no-setup', '--always') -PassThru
+Start-Sleep -Seconds 4
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea   # 100% scaling on the test machine: pixels = WPF units
+$cx = [int]($wa.Left + $wa.Width / 2); $cy = [int]($wa.Bottom - 10 - 20)   # the closed pill, just above the taskbar
+# Drag it up and to the left.
+[Mouse]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 100; [Mouse]::Down()
+for ($i = 1; $i -le 20; $i++) { [Mouse]::SetCursorPos([int]($cx + (320 - $cx) * $i / 20), [int]($cy + (180 - $cy) * $i / 20)); Start-Sleep -Milliseconds 25 }
+[Mouse]::Up()
+Start-Sleep -Milliseconds 600
+[Mouse]::SetCursorPos(5, $wa.Bottom - 5)   # out of the way
+Start-Sleep -Seconds 2
+Shot 'moved'
+$saved = Get-ItemProperty -Path $reg -ErrorAction SilentlyContinue
+Write-Host "      after the drag: Dock=$($saved.Dock) PillX=$($saved.PillX) PillY=$($saved.PillY) anchor=$($saved.PillAnchor)"
+Check ($saved.Dock -eq 'custom' -and [math]::Abs([double]$saved.PillY - 160) -lt 40) 'dragging moves the pill and remembers the spot'
+# Hover: it opens. Then the page buttons (right edge of the open pill: Status, Commands, Stats).
+$px = [double]$saved.PillX; $py = [double]$saved.PillY
+[Mouse]::SetCursorPos([int]$px, [int]($py + 20)); Start-Sleep -Seconds 1
+Shot 'hover-open'
+$navX = [int]($px + 280 - 1 - 8 - 20)
+[Mouse]::Click($navX, [int]($py + 56)); Start-Sleep -Milliseconds 800
+Shot 'hover-commands'
+[Mouse]::Click($navX, [int]($py + 88)); Start-Sleep -Seconds 2
+Shot 'hover-stats'
+Check (-not $app.HasExited) 'app keeps running through hovering, clicking and dragging'
+[Mouse]::SetCursorPos(5, $wa.Bottom - 5)
+Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+# It comes back where you left it.
+$app = Start-Process -FilePath $Exe -ArgumentList @('--no-setup', '--always') -PassThru
+Start-Sleep -Seconds 4
+Shot 'moved-after-restart'
+Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $reg -Name Dock, PillX, PillY, PillAnchor -ErrorAction SilentlyContinue
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Host "`n$($failures.Count) check(s) failed"; exit 1 }
