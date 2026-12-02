@@ -157,6 +157,7 @@ $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea   # 100% scaling 
 $cx = [int]($wa.Left + $wa.Width / 2); $cy = [int]($wa.Bottom - 10 - 20)   # the closed pill, just above the taskbar
 # Drag it up and to the left.
 [Mouse]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 100; [Mouse]::Down()
+for ($i = 1; $i -le 6; $i++) { [Mouse]::SetCursorPos($cx - $i, $cy - $i); Start-Sleep -Milliseconds 30 }   # a hand starts slowly
 for ($i = 1; $i -le 20; $i++) { [Mouse]::SetCursorPos([int]($cx + (320 - $cx) * $i / 20), [int]($cy + (180 - $cy) * $i / 20)); Start-Sleep -Milliseconds 25 }
 [Mouse]::Up()
 Start-Sleep -Milliseconds 600

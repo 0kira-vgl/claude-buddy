@@ -385,19 +385,22 @@ public sealed class Pill : Window
         View.MouseEnter += (_, _) => { hovering = true; collapseTimer.Stop(); if (!View.Expanded) hoverTimer.Start(); };
         View.MouseLeave += (_, _) => { hovering = false; hoverTimer.Stop(); collapseTimer.Start(); };
         // Press and move to drag; press and release to click.
-        View.MouseLeftButtonDown += (_, e) => { pressAt = e.GetPosition(this); dragged = false; };
+        // Capture the mouse on press, so a quick flick that leaves the pill at once still drags it.
+        View.MouseLeftButtonDown += (_, e) => { pressAt = e.GetPosition(this); dragged = false; View.CaptureMouse(); };
         View.MouseMove += (_, e) =>
         {
             if (pressAt is not Point p || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - p).Length < 5) return;
             pressAt = null;
             dragged = true;
             hoverTimer.Stop();
+            View.ReleaseMouseCapture();
             try { DragMove(); } catch (InvalidOperationException) { }
             Dropped();
         };
         View.MouseLeftButtonUp += (_, _) =>
         {
             pressAt = null;
+            View.ReleaseMouseCapture();
             if (dragged) { dragged = false; return; }
             if (View.Expanded) { if (View.Page == Page.Status) View.OnJump?.Invoke(); }
             else { Peek(3); OnClosedClick?.Invoke(); }
