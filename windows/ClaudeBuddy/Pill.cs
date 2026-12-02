@@ -48,7 +48,7 @@ public sealed class PillView : Border
     // Open
     readonly Grid open = new() { Margin = new Thickness(8, 8, 8, 8) };
     readonly Grid statusPage = new();
-    readonly Image bigMascot = Mascot(160, 60);
+    readonly Image bigMascot = Mascot(128, 48);
     readonly TextBlock title = Text(18, White, FontWeights.SemiBold);
     readonly TextBlock subtitle = Text(12.5, Muted, FontWeights.Normal);
     readonly TextBlock bigShort = Text(15, White, FontWeights.SemiBold);
@@ -116,7 +116,14 @@ public sealed class PillView : Border
         Place(statusPage, bigMascot, 0); Place(statusPage, texts, 1); Place(statusPage, right, 2);
 
         // Commands page: a scrollable cloud of commands, and a note over it after one is sent
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = commandList };
+        // No scrollbar (Windows draws a light one); the wheel scrolls, and the last row fades to say there's more.
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = commandList };
+        var fade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        fade.GradientStops.Add(new GradientStop(Colors.Black, 0));
+        fade.GradientStops.Add(new GradientStop(Colors.Black, 0.72));
+        fade.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        fade.Freeze();
+        scroll.OpacityMask = fade;
         commandsPage.Children.Add(scroll);
         toastText.Margin = new Thickness(12, 0, 12, 0);
         toastText.TextWrapping = TextWrapping.Wrap;
