@@ -166,14 +166,16 @@
 
   <section id="windows">
     <h2>Windows <span class="badge">Beta</span></h2>
-    <p class="sub">The same buddy as a small pill just above the taskbar (or hanging from the top of the screen). It opens by itself when Claude needs you, sends a Windows notification, and shows up only while Claude is running. Windows 10 or 11, 64-bit.</p>
+    <p class="sub">The same buddy as a small pill just above the taskbar, with the same pages as the Mac: Status (with Yes / No), Commands and Stats. Drag it anywhere you like. It opens by itself when Claude needs you, sends a Windows notification, shows up only while Claude is running, and keeps itself up to date. Windows 10 or 11, 64-bit.</p>
     <div class="win-shots">
       <img src="images/windows-open.png" alt="On Windows: the pill above the taskbar, open, showing Thinking, Running a command for 2 minutes">
       <img src="images/windows-waiting.png" alt="On Windows when Claude needs you: amber, Needs you, Claude is asking for permission">
+      <img src="images/windows-commands.png" alt="On Windows, the Commands page: every slash command, click one to type it into Claude">
+      <img src="images/windows-stats.png" alt="On Windows, the Stats page: 5-hour and weekly usage, context, today's tokens, prompts and sessions">
     </div>
     <div class="cta" style="justify-content:flex-start; margin-bottom: 18px">
-      <a class="btn primary" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe">Download for Windows (beta)</a>
-      <a class="btn ghost" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/tag/windows-v0.1.0-beta">Release notes</a>
+      <a class="btn primary" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.2.0-beta/ClaudeBuddy.exe">Download for Windows (beta)</a>
+      <a class="btn ghost" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/tag/windows-v0.2.0-beta">Release notes</a>
     </div>
     <div class="steps">
       <div class="step">
@@ -185,11 +187,11 @@
         <p>It copies itself to <code>%LOCALAPPDATA%\ClaudeBuddy</code>, connects to Claude Code (with a backup of your <code>settings.json</code>) and starts when you log in. Start a new Claude Code session and look above your taskbar.</p>
       </div>
     </div>
-    <p class="note">The Commands, Sessions and Stats pages come next. To remove it: right-click the tray icon → Uninstall Claude Buddy. Something look off? <a href="https://github.com/SyedAliAsghar-512/claude-buddy/issues">Open an issue</a> with a screenshot.</p>
+    <p class="note">It checks for updates once a day and asks before updating. To remove it: right-click the tray icon → Uninstall Claude Buddy. Something look off? <a href="https://github.com/SyedAliAsghar-512/claude-buddy/issues">Open an issue</a> with a screenshot.</p>
   </section>
 
   <section id="pages">
-    <h2>Four pages, one tap apart</h2>
+    <h2>Three pages, one tap apart</h2>
     <p class="sub">The same pages on the Touch Bar and at the top of the screen. When Claude needs you, it jumps back to Status on its own.</p>
     <div class="pages">
       <div class="page">
@@ -202,15 +204,6 @@
           </ul>
         </div>
         <div class="shot"><img src="images/page-status.png" alt="Status page: the mascot and what Claude is doing right now"></div>
-      </div>
-      <div class="page">
-        <div>
-          <h3><span class="key" aria-hidden="true">≡</span> Sessions</h3>
-          <ul>
-            <li><b>One button per running session</b>, in Terminal or the Claude app</li>
-            <li><b>Tap one</b> to jump straight to it</li>
-          </ul>
-        </div>
       </div>
       <div class="page">
         <div>
@@ -289,7 +282,7 @@ cd claude-buddy</pre><button class="copy" type="button">Copy</button></div>
 
   <footer>
     <p>Claude Buddy, formerly Touchbar Claude+, by <a href="https://github.com/SyedAliAsghar-512">@SyedAliAsghar-512</a>, with contributions from <a href="https://github.com/ismoil3">@ismoil3</a> and <a href="https://github.com/alandany47">@alandany47</a>. Built on <a href="https://github.com/nokzon/touchbar-claude">Touchbar Claude</a> by <a href="https://github.com/nokzon">Janelle Tan</a>.</p>
-    <p>MIT License. Runs entirely on your Mac and makes no network requests. Not affiliated with Anthropic.</p>
+    <p>MIT License. Runs on your computer; it only goes online to check GitHub for updates. Not affiliated with Anthropic.</p>
   </footer>
 </div>
 <script>

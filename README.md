@@ -4,9 +4,9 @@ A little Claude guy that shows what Claude Code is doing, **plus every slash com
 
 Works with Claude Code in **Terminal**, in editors like **VS Code**, and in the **Claude desktop app**.
 
-**On Windows?** [⬇ Download the beta](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe) and see [Windows (beta)](#windows-beta) below.
+**On Windows?** [⬇ Download the beta](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.2.0-beta/ClaudeBuddy.exe) and see [Windows (beta)](#windows-beta) below.
 
-<img width="1085" alt="Claude Buddy on a real Touch Bar: the mascot at work, with the Status, Sessions, / and Stats buttons on the right" src="docs/images/touchbar-status.png" />
+<img width="1085" alt="Claude Buddy on a real Touch Bar: the mascot at work, with the Status, / and Stats buttons on the right" src="docs/images/touchbar-status.png" />
 
 <img width="700" alt="Claude Buddy at the top of the screen on a Mac without a Touch Bar, opened" src="docs/images/island-open.png" />
 
@@ -36,14 +36,20 @@ Tested on a 15" MacBook Pro (2018) with macOS 15, both on the Touch Bar and at t
 
 ## Windows (beta)
 
-<img width="476" alt="Claude Buddy on Windows: the pill above the taskbar, open, showing Thinking, Running a command for 2 minutes" src="docs/images/windows-open.png" />
+<img width="580" alt="Claude Buddy on Windows: the pill above the taskbar, open, showing Thinking, Running a command for 2 minutes" src="docs/images/windows-open.png" />
 
 The same buddy, as a small pill **just above the taskbar** (or hanging from the top of the screen, if you prefer):
 
 - **Closed**, it shows the mascot, what Claude is doing and for how long. **Hover or click** to open it.
+- **Open**, it has the same three pages as the Mac: **Status** (with **✓ Yes / ✕ No** while Claude asks for permission), **/ Commands** (click one and it's typed into Claude) and **Stats** (plan usage, context, today's tokens, prompts and sessions).
+- **Drag it anywhere.** It remembers the spot and opens towards the middle of the screen. Tray icon → Position puts it back above the taskbar.
 - **It opens by itself** when Claude needs you (pulsing amber) and for a moment when Claude is done, with a **Windows notification** for each.
 - **It never takes your keyboard**, and it shows up only while Claude is running (the Claude CLI or the Claude app).
-- **Right-click the tray icon** for options: position, notifications, start at login, previews, connect or disconnect Claude Code, uninstall.
+- **It checks for updates** once a day and asks before updating.
+- **Right-click the tray icon** for options: position, run commands right away, notifications, start at login, previews, updates, connect or disconnect Claude Code, uninstall.
+
+<img width="560" alt="Claude Buddy on Windows, open on the Commands page" src="docs/images/windows-commands.png" />
+<img width="560" alt="Claude Buddy on Windows, open on the Stats page" src="docs/images/windows-stats.png" />
 
 <img width="470" alt="Claude Buddy on Windows when Claude needs you: amber, Needs you, Claude is asking for permission" src="docs/images/windows-waiting.png" />
 
@@ -51,12 +57,12 @@ The same buddy, as a small pill **just above the taskbar** (or hanging from the 
 
 You need **Windows 10 or 11 (64-bit)** and [Claude Code](https://docs.claude.com/en/docs/claude-code/setup).
 
-1. **[Download ClaudeBuddy.exe](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe)** (about 70 MB, no .NET install needed).
+1. **[Download ClaudeBuddy.exe](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.2.0-beta/ClaudeBuddy.exe)** (about 70 MB, no .NET install needed).
 2. Open it. Windows may say **"Windows protected your PC"**, because the beta isn't code-signed yet: click **More info → Run anyway**.
 3. Click **Yes** to install. It copies itself to `%LOCALAPPDATA%\ClaudeBuddy`, connects to Claude Code (it adds hooks to `%USERPROFILE%\.claude\settings.json`, with a backup saved next to it) and starts when you log in.
 4. Start a new Claude Code session and look above your taskbar.
 
-To update, download the new `ClaudeBuddy.exe` and open it: it replaces the old one. To remove it, right-click the tray icon → **Uninstall Claude Buddy…** (your other Claude Code settings stay as they are).
+Claude Buddy checks GitHub for a new version once a day; when there is one you get a notification and **Update to …** in the tray menu, and it downloads, checks and restarts after you say yes. (On 0.1.0, which can't update itself yet, download the new `ClaudeBuddy.exe` once and open it: it replaces the old one.) To remove it, right-click the tray icon → **Uninstall Claude Buddy…** (your other Claude Code settings stay as they are).
 
 ### What's in the beta
 
@@ -66,7 +72,9 @@ To update, download the new `ClaudeBuddy.exe` and open it: it replaces the old o
 | Opens by itself when Claude needs you | ✓ | ✓ |
 | Notifications | ✓ | sounds |
 | Comes and goes with Claude | ✓ | ✓ |
-| Commands, Sessions and Stats pages, ✓ Yes / ✕ No | coming next | ✓ |
+| Commands and Stats pages, ✓ Yes / ✕ No | ✓ | ✓ |
+| Checks for updates | ✓ | ✓ |
+| Drag it anywhere | ✓ | – |
 
 It's tested on Windows 11 / Windows Server 2025 with simulated Claude Code sessions (see the [test script](windows/tests/test.ps1)). It hasn't been used much with real Claude Code sessions yet, so please [open an issue](https://github.com/SyedAliAsghar-512/claude-buddy/issues) if something looks off. A screenshot helps a lot.
 
@@ -87,12 +95,11 @@ Building it yourself: `dotnet publish windows/ClaudeBuddy/ClaudeBuddy.csproj -c 
 
 ## The pages
 
-Four buttons on the right switch pages:
+Three buttons on the right switch pages:
 
 | Button | Page | What it does |
 |:---:|---|---|
 | mascot | **Status** | The animated mascot: Ready, Building, Needs you, Done. While Claude asks for permission: **✓ Yes / ✕ No** |
-| stack | **Sessions** | One button per running session. Tap one to jump to it |
 | **/** | **Commands** | Every slash command in a scrollable row. Tap one to type it into Claude |
 | 📊 | **Stats** | 5-hour and weekly plan usage, context used, and today's tokens, prompts and sessions |
 
@@ -218,6 +225,8 @@ cd touchbar-claude && git pull && ./install.sh --login
 
 That installs Claude Buddy and removes the old Touchbar Claude app. Your settings and the Accessibility permission carry over.
 
+Or let Claude Buddy do it: once a day it checks GitHub, and when there's a new version you get a **dot on its menu bar icon** and **Update Claude Buddy…** in its menu. It pulls, rebuilds and restarts after you confirm. Check by hand with **Check for Updates…**, or switch it off with **Check for updates automatically**.
+
 To hear about new versions, click **Watch → Custom → Releases** at the top of the GitHub page.
 
 <br>
@@ -236,7 +245,7 @@ This removes the app, the hooks, the status line, the login item and the app's f
 
 - `hooks/claudebar-hook.sh` runs on Claude Code's hooks and writes each session's state to `~/.claude/claudebar/sessions`. It also records the app hosting the session and the project's own slash commands.
 - `hooks/claudebar-statusline.sh` saves what Claude Code gives status lines (plan usage, context window) to `~/.claude/claudebar/status`. It prints nothing.
-- The app (`Sources/`) reads those files, the session transcripts in `~/.claude/projects` and the Claude app's own session files. It makes no network requests.
+- The app (`Sources/`) reads those files, the session transcripts in `~/.claude/projects` and the Claude app's own session files. Its only network use is checking GitHub for updates once a day, which you can switch off.
 
 | File | What's in it |
 |---|---|
@@ -246,9 +255,10 @@ This removes the app, the hooks, the status line, the login item and the app's f
 | `Sources/Details.swift` | Long-press details and usage limits |
 | `Sources/Commands.swift` | Slash command list and typing them into Claude |
 | `Sources/Stats.swift` | Plan usage, today's totals and the Stats page |
-| `Sources/Desktop.swift` | The Claude app's sessions, the Sessions page, Yes / No |
+| `Sources/Desktop.swift` | The Claude app's sessions and plan usage, Yes / No |
+| `Sources/Updater.swift` | Checking for updates and updating (git pull + install.sh) |
 | `Sources/Presence.swift` | Notices when the Claude app or Claude Code starts and quits |
-| `windows/ClaudeBuddy/` | The Windows app (C#, WPF): `Hook.cs`, `StatusModel.cs`, `Pill.cs`, `TrayApp.cs`, `Setup.cs` |
+| `windows/ClaudeBuddy/` | The Windows app (C#, WPF): `Hook.cs`, `StatusModel.cs`, `Pill.cs`, `TrayApp.cs`, `Commands.cs`, `Stats.cs`, `Updater.cs`, `Setup.cs` |
 | `windows/tools/export-sprites.sh` | Renders the Mac mascot's animations into sprite sheets for Windows |
 
 <br>
