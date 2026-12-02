@@ -10,7 +10,8 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
+    <!-- Pinned so every SDK compiles it the same way (C# 14 changed how array.Reverse() binds) -->
+    <LangVersion>13</LangVersion>
     <AssemblyName>ClaudeBuddy</AssemblyName>
     <RootNamespace>ClaudeBuddy</RootNamespace>
     <StartupObject>ClaudeBuddy.Program</StartupObject>

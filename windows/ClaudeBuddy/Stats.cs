@@ -112,8 +112,10 @@ public static class Context
             long start = Math.Max(0, fs.Length - 256 * 1024);
             fs.Seek(start, SeekOrigin.Begin);
             var text = new StreamReader(fs, Encoding.UTF8).ReadToEnd();
-            foreach (var line in text.Split('\n').Reverse())
+            var lines = text.Split('\n');
+            for (int li = lines.Length - 1; li >= 0; li--)
             {
+                var line = lines[li];
                 if (!line.Contains("\"assistant\"") || !line.Contains("\"usage\"")) continue;
                 try
                 {
