@@ -1,8 +1,10 @@
 # Claude Buddy
 
-A little Claude guy that shows what Claude Code is doing, **plus every slash command one tap away and your plan usage at a glance.** On the **Touch Bar** if your Mac has one, and **at the top of your screen** on every other Mac.
+A little Claude guy that shows what Claude Code is doing, **plus every slash command one tap away and your plan usage at a glance.** On the **Touch Bar** if your Mac has one, **at the top of your screen** on every other Mac, and **above the taskbar on Windows** (beta).
 
 Works with Claude Code in **Terminal**, in editors like **VS Code**, and in the **Claude desktop app**.
+
+**On Windows?** [⬇ Download the beta](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe) and see [Windows (beta)](#windows-beta) below.
 
 <img width="1085" alt="Claude Buddy on a real Touch Bar: the mascot at work, with the Status, Sessions, / and Stats buttons on the right" src="docs/images/touchbar-status.png" />
 
@@ -29,6 +31,46 @@ Every Mac with macOS 12 Monterey or later, Intel or Apple silicon. Where Claude 
 With an external display, it sits on the screen with the notch if your MacBook is open, otherwise on the one with the menu bar.
 
 Tested on a 15" MacBook Pro (2018) with macOS 15, both on the Touch Bar and at the top of the screen. The notch layout uses macOS's own notch measurements; if it looks off on your Mac, please [open an issue](https://github.com/SyedAliAsghar-512/claude-buddy/issues).
+
+<br>
+
+## Windows (beta)
+
+<img width="476" alt="Claude Buddy on Windows: the pill above the taskbar, open, showing Thinking, Running a command for 2 minutes" src="docs/images/windows-open.png" />
+
+The same buddy, as a small pill **just above the taskbar** (or hanging from the top of the screen, if you prefer):
+
+- **Closed**, it shows the mascot, what Claude is doing and for how long. **Hover or click** to open it.
+- **It opens by itself** when Claude needs you (pulsing amber) and for a moment when Claude is done, with a **Windows notification** for each.
+- **It never takes your keyboard**, and it shows up only while Claude is running (the Claude CLI or the Claude app).
+- **Right-click the tray icon** for options: position, notifications, start at login, previews, connect or disconnect Claude Code, uninstall.
+
+<img width="470" alt="Claude Buddy on Windows when Claude needs you: amber, Needs you, Claude is asking for permission" src="docs/images/windows-waiting.png" />
+
+### Install on Windows
+
+You need **Windows 10 or 11 (64-bit)** and [Claude Code](https://docs.claude.com/en/docs/claude-code/setup).
+
+1. **[Download ClaudeBuddy.exe](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe)** (about 70 MB, no .NET install needed).
+2. Open it. Windows may say **"Windows protected your PC"**, because the beta isn't code-signed yet: click **More info → Run anyway**.
+3. Click **Yes** to install. It copies itself to `%LOCALAPPDATA%\ClaudeBuddy`, connects to Claude Code (it adds hooks to `%USERPROFILE%\.claude\settings.json`, with a backup saved next to it) and starts when you log in.
+4. Start a new Claude Code session and look above your taskbar.
+
+To update, download the new `ClaudeBuddy.exe` and open it: it replaces the old one. To remove it, right-click the tray icon → **Uninstall Claude Buddy…** (your other Claude Code settings stay as they are).
+
+### What's in the beta
+
+| | Windows beta | Mac |
+|---|:---:|:---:|
+| Live status and the mascot's animations | ✓ | ✓ |
+| Opens by itself when Claude needs you | ✓ | ✓ |
+| Notifications | ✓ | sounds |
+| Comes and goes with Claude | ✓ | ✓ |
+| Commands, Sessions and Stats pages, ✓ Yes / ✕ No | coming next | ✓ |
+
+It's tested on Windows 11 / Windows Server 2025 with simulated Claude Code sessions (see the [test script](windows/tests/test.ps1)). It hasn't been used much with real Claude Code sessions yet, so please [open an issue](https://github.com/SyedAliAsghar-512/claude-buddy/issues) if something looks off. A screenshot helps a lot.
+
+Building it yourself: `dotnet publish windows/ClaudeBuddy/ClaudeBuddy.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` (works on Windows, a Mac or Linux with the .NET 9 SDK).
 
 <br>
 
@@ -206,6 +248,8 @@ This removes the app, the hooks, the status line, the login item and the app's f
 | `Sources/Stats.swift` | Plan usage, today's totals and the Stats page |
 | `Sources/Desktop.swift` | The Claude app's sessions, the Sessions page, Yes / No |
 | `Sources/Presence.swift` | Notices when the Claude app or Claude Code starts and quits |
+| `windows/ClaudeBuddy/` | The Windows app (C#, WPF): `Hook.cs`, `StatusModel.cs`, `Pill.cs`, `TrayApp.cs`, `Setup.cs` |
+| `windows/tools/export-sprites.sh` | Renders the Mac mascot's animations into sprite sheets for Windows |
 
 <br>
 

@@ -6,7 +6,7 @@
 <title>Claude Buddy</title>
 <meta name="description" content="A little Claude for your Mac: live Claude Code status, every slash command one tap away, and your plan usage at a glance. On the Touch Bar, or at the top of the screen on every other Mac.">
 <meta property="og:title" content="Claude Buddy">
-<meta property="og:description" content="Claude Code status, slash commands and plan usage on your Touch Bar or at the top of your screen. Every Mac.">
+<meta property="og:description" content="Claude Code status, slash commands and plan usage on your Touch Bar or at the top of your screen. Every Mac, and Windows (beta).">
 <meta property="og:image" content="images/touchbar-status.png">
 <style>
   :root {
@@ -112,6 +112,10 @@
   .pill img { display: block; height: 25px; width: auto; border-radius: 0 0 11px 11px; }
   .macs td:first-child { width: 42%; }
   .macs td b { color: var(--text); }
+  .win-shots { display: grid; gap: 14px; margin: 8px 0 22px; }
+  .win-shots img { display: block; max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  @media (min-width: 900px) { .win-shots { grid-template-columns: 1fr 1fr; align-items: center; } }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #1e1e1e; background: var(--gold); border-radius: 999px; padding: 3px 9px; vertical-align: middle; margin-left: 8px; }
 </style>
 </head>
 <body>
@@ -129,10 +133,11 @@
 
   <div class="hero">
     <h1>Your little <em>Claude buddy</em></h1>
-    <p class="lead">Shows what Claude Code is doing, puts every slash command one tap away, and keeps your plan usage in view. On the Touch Bar, or at the top of the screen on every other Mac. Works with Terminal, VS Code and the Claude desktop app.</p>
+    <p class="lead">Shows what Claude Code is doing, puts every slash command one tap away, and keeps your plan usage in view. On the Touch Bar, at the top of the screen on every other Mac, and now above the taskbar on Windows (beta). Works with Terminal, VS Code and the Claude desktop app.</p>
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
       <a class="btn ghost" href="#macs">Which Macs?</a>
+      <a class="btn ghost" href="#windows">Windows beta</a>
     </div>
     <div class="device">
       <div class="touchbar"><img src="images/touchbar-status.png" alt="On a real Touch Bar: the mascot hammering away while Claude runs a command, with the page buttons on the right"></div>
@@ -157,6 +162,30 @@
     </div>
     <div class="pill"><img src="images/island-closed.png" alt="Closed: the mascot, Stewing, 10m"></div>
     <p class="note">Closed, it's a small pill: the mascot, what Claude is doing and for how long (<b>!</b> when Claude needs you, <b>✓</b> when it's done). Hover or click to open it. It opens by itself while Claude asks for permission, and never takes your keyboard, so commands still go to Claude.</p>
+  </section>
+
+  <section id="windows">
+    <h2>Windows <span class="badge">Beta</span></h2>
+    <p class="sub">The same buddy as a small pill just above the taskbar (or hanging from the top of the screen). It opens by itself when Claude needs you, sends a Windows notification, and shows up only while Claude is running. Windows 10 or 11, 64-bit.</p>
+    <div class="win-shots">
+      <img src="images/windows-open.png" alt="On Windows: the pill above the taskbar, open, showing Thinking, Running a command for 2 minutes">
+      <img src="images/windows-waiting.png" alt="On Windows when Claude needs you: amber, Needs you, Claude is asking for permission">
+    </div>
+    <div class="cta" style="justify-content:flex-start; margin-bottom: 18px">
+      <a class="btn primary" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.1.0-beta/ClaudeBuddy.exe">Download for Windows (beta)</a>
+      <a class="btn ghost" href="https://github.com/SyedAliAsghar-512/claude-buddy/releases/tag/windows-v0.1.0-beta">Release notes</a>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <h4>Open ClaudeBuddy.exe</h4>
+        <p>Windows may say <b>"Windows protected your PC"</b> because the beta isn't code-signed yet: click <b>More info → Run anyway</b>.</p>
+      </div>
+      <div class="step">
+        <h4>Click Yes to install</h4>
+        <p>It copies itself to <code>%LOCALAPPDATA%\ClaudeBuddy</code>, connects to Claude Code (with a backup of your <code>settings.json</code>) and starts when you log in. Start a new Claude Code session and look above your taskbar.</p>
+      </div>
+    </div>
+    <p class="note">The Commands, Sessions and Stats pages come next. To remove it: right-click the tray icon → Uninstall Claude Buddy. Something look off? <a href="https://github.com/SyedAliAsghar-512/claude-buddy/issues">Open an issue</a> with a screenshot.</p>
   </section>
 
   <section id="pages">
