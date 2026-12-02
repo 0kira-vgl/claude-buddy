@@ -5,3 +5,9 @@ build/
 *.mov
 
 .DS_Store
+
+# Windows build output
+windows/ClaudeBuddy/bin/
+windows/ClaudeBuddy/obj/
+dist/
+shots/
