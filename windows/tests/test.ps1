@@ -101,10 +101,14 @@ Start-Sleep -Seconds 2
 Start-Sleep -Milliseconds 500
 Start-Process -FilePath $Exe -ArgumentList @('--type', '/compact') -Wait -NoNewWindow | Out-Null
 Start-Sleep -Milliseconds 400
-Set-Clipboard -Value 'nothing'
-[System.Windows.Forms.SendKeys]::SendWait('^a^c')
-Start-Sleep -Milliseconds 400
-$typed = (Get-Clipboard -Raw)
+$typed = ''
+try {
+    Set-Clipboard -Value 'nothing'
+    $shell = New-Object -ComObject WScript.Shell
+    $shell.AppActivate($np.Id) | Out-Null
+    $shell.SendKeys('^a'); Start-Sleep -Milliseconds 200; $shell.SendKeys('^c'); Start-Sleep -Milliseconds 400
+    $typed = (Get-Clipboard -Raw)
+} catch { Write-Host "      couldn't read Notepad: $_" }
 Write-Host "      Notepad says: $typed"
 Check ($typed -match '/compact') 'types a slash command into the window in front'
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
