@@ -11,3 +11,6 @@ windows/ClaudeBuddy/bin/
 windows/ClaudeBuddy/obj/
 dist/
 shots/
+
+# Promo videos and images (not part of the app)
+promo/

@@ -1,6 +1,6 @@
 # Claude Buddy
 
-A little Claude guy that shows what **Claude Code** is doing, puts **every slash command one click away**, and keeps your **plan usage** in view.
+**Claude Buddy** is a free, open-source companion app for **Claude Code** on Mac and Windows. A little Claude guy shows what Claude Code is doing, puts **every slash command one click away**, and keeps your **plan usage** in view.
 
 **On Mac and Windows.** It lives on the Touch Bar, at the top of the screen, or just above the Windows taskbar, and works with Claude Code in Terminal, VS Code and the Claude desktop app.
 
@@ -216,6 +216,20 @@ You can also turn Claude Buddy off in Privacy & Security → Accessibility on th
 | `windows/tests/test.ps1`, `.github/workflows/windows.yml` | Builds and tests the Windows app on a real Windows machine on every change |
 
 Building the Windows app yourself: `dotnet publish windows/ClaudeBuddy/ClaudeBuddy.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` (on Windows, a Mac or Linux with the .NET 9 SDK).
+
+<br>
+
+## Questions
+
+**What is Claude Buddy?** A free, open-source companion app for Claude Code. A little animated mascot shows what Claude Code is doing right now, every slash command is one click away, and your 5-hour and weekly plan usage is always in view. It works with Claude Code in Terminal, VS Code and the Claude desktop app.
+
+**Does it work on Windows?** Yes, in beta: on Windows 10 and 11 it's a small pill just above the taskbar that you can drag anywhere. [Download ClaudeBuddy.exe](https://github.com/SyedAliAsghar-512/claude-buddy/releases/download/windows-v0.2.0-beta/ClaudeBuddy.exe) and open it.
+
+**Do I need a Touch Bar?** No. On MacBooks with a Touch Bar it lives on the Touch Bar; on every other Mac it sits at the top of the screen, around the notch if there is one.
+
+**Is it free?** Yes, MIT-licensed. It runs on your computer and only goes online to check GitHub for updates.
+
+**Is it made by Anthropic?** No. Claude Buddy is an independent open-source project, built on Touchbar Claude by Janelle Tan, and not affiliated with Anthropic.
 
 <br>
 
