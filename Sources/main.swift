@@ -533,7 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     /// Bring the bar back on every status change, Ready included. Closing it with ✕ (or Hide)
     /// still works: it stays closed until Claude's status next changes.
     var keepShowing: Bool {
-        get { UserDefaults.standard.object(forKey: "keepShowing") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "keepShowing") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "keepShowing") }
     }
     let keepItem = NSMenuItem(title: "Keep on Touch Bar", action: nil, keyEquivalent: "")
@@ -568,8 +568,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         }
     }
 
+    var showMenuBarIcon: Bool { UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? false }
+
     var autoShow: Bool {
-        get { UserDefaults.standard.object(forKey: "autoShow") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "autoShow") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "autoShow") }
     }
 
@@ -600,13 +602,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         } else {
             bar = NSTouchBar()
             bar.delegate = self
-            bar.defaultItemIdentifiers = [mainId, navId]
+            bar.defaultItemIdentifiers = [mainId]   // one page (stats + status), so no page switcher
 
             let tray = NSCustomTouchBarItem(identifier: trayId)
             tray.view = trayView
             PrivateTouchBar.addSystemTrayItem(tray)
             PrivateTouchBar.setControlStripPresence(trayId, true)
-            PrivateTouchBar.showCloseBox(false)   // no ✕: hide the bar from the menu bar icon instead
+            PrivateTouchBar.showCloseBox(true)   // ✕ collapses the bar back to the Control Strip mascot (the menu bar icon is hidden)
         }
 
         setupMenuBar()
@@ -624,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             sleep()   // started at login with no Claude around: stay out of sight until one starts
         } else {
             startAnimating()
-            showBar()
+            if useScreenTop || keepShowing { showBar() }   // Touch Bar: start collapsed, tap the mascot to expand
         }
         watchForClaude()
         updater.onChange = { [weak self] in self?.refreshUpdateUI() }
@@ -636,7 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     /// Show the bar, the Control Strip mascot and the menu bar icon only while the Claude app or
     /// Claude Code in a terminal is running. Otherwise everything is hidden and the animation stops.
     var onlyWithClaude: Bool {
-        get { UserDefaults.standard.object(forKey: "onlyWithClaude") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "onlyWithClaude") as? Bool ?? false }   // always in the Control Strip
         set { UserDefaults.standard.set(newValue, forKey: "onlyWithClaude") }
     }
     private(set) var asleep = false
@@ -685,10 +687,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     private func wake() {
         asleep = false
         if island == nil { PrivateTouchBar.setControlStripPresence(trayId, true) }
-        statusItem.isVisible = true
+        statusItem.isVisible = showMenuBarIcon
         model.tick()
         startAnimating()
-        showBar()
+        if useScreenTop || keepShowing { showBar() }
     }
 
     private func startAnimating() {
@@ -750,7 +752,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         setPage(.status)
     }
 
-    func setPage(_ p: Page) {
+    func setPage(_ requested: Page) {
+        // On the Touch Bar there is a single page (stats, with the status in it).
+        let p: Page = useScreenTop ? requested : .stats
         page = p
         fullView.isHidden = p != .status
         commandsPage.isHidden = p != .commands
@@ -863,7 +867,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.isVisible = true   // macOS remembers it hidden from the last time Claude wasn't running
+        // Hidden by default: the Control Strip mascot is the only icon. Bring it back with
+        // `defaults write com.touchbarclaude.app showMenuBarIcon -bool YES` and relaunch.
+        statusItem.isVisible = showMenuBarIcon
         statusItem.button?.image = Self.menuIcon()
         let menu = NSMenu()
         menu.delegate = self

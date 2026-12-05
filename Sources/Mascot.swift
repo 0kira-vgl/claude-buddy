@@ -398,19 +398,20 @@ private func viewTop(_ sc: Scene) -> CGFloat {
 
 enum Renderer {
     /// Draws the scene into `bounds` of a flipped view.
-    static func draw(_ c: CGContext, bounds: CGRect, scene: Scene, compact: Bool) {
+    /// `clipPad` lets the animation spill that far past `bounds` left and right (used where the mascot has spare room).
+    static func draw(_ c: CGContext, bounds: CGRect, scene: Scene, compact: Bool, clipPad: CGFloat = 0, text: Bool = true) {
         let s0 = bounds.height / G.viewUnits
         let top = viewTop(scene)
         let s = bounds.height / (G.ground + 3 - top)
         let keepCentre = G.body.midX * (s0 - s)     // zooming keeps the mascot centred where it was
         let x0: CGFloat = (compact ? bounds.minX + 2 + 10 * s0 : bounds.minX + 8 + 22 * s0) + keepCentre
 
-        if !compact {
+        if !compact && text {
             drawText(scene, x: bounds.minX + 8 + 22 * s0 + 206 * s0 + 10, maxX: bounds.maxX - 6, bounds: bounds)
         }
 
         c.saveGState()
-        c.clip(to: bounds)
+        c.clip(to: bounds.insetBy(dx: -clipPad, dy: 0))
         c.translateBy(x: x0, y: bounds.minY - top * s)
         c.scaleBy(x: s, y: s)
         drawStage(c, scene, compact: compact)

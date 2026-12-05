@@ -240,9 +240,11 @@ final class StatsView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
-        Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
+        // The full mascot with its props (laptop, easel, globe, coffee...) and every animation, minus the text:
+        // the status text is drawn as a chip by StatsRenderer instead.
+        Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 72, height: bounds.height), scene: model.scene(), compact: false, clipPad: 4, text: false)
         let (d, l) = model.detailInfo()
-        StatsRenderer.draw(c, bounds: bounds, account: ClaudeAccount.current(), usage: model.accountUsage(),
+        StatsRenderer.draw(c, bounds: bounds, scene: model.scene(), usage: model.accountUsage(),
                            details: d, limits: l, today: today.totals)
     }
 }
@@ -258,13 +260,15 @@ struct ChipRow {
 
     init(_ c: CGContext, bounds: CGRect, x: CGFloat) { self.c = c; self.bounds = bounds; self.x = x }
 
+    /// `fixedWidth` pins the chip to that width (text truncates inside it), so changing text doesn't shift the chips after it.
     mutating func chip(_ label: String, _ value: String, gauge pct: Double? = nil, gaugeWidth: CGFloat = 32,
-                       joined: Bool = false, dim: Bool = false) {
+                       joined: Bool = false, dim: Bool = false, fixedWidth: CGFloat? = nil) {
         let w = DetailsRenderer.width
-        let room = bounds.maxX - 4 - x - (first ? 0 : joined ? 14 : 17)
+        var room = bounds.maxX - 4 - x - (first ? 0 : joined ? 14 : 17)
+        if let fixedWidth { room = min(room, fixedWidth) }
         // Leave a chip out rather than cut its label off (long values may still truncate).
         guard room > (pct == nil ? max(24, min(w(value, Self.valueFont), 60)) : gaugeWidth + 6 + w(value, Self.valueFont)),
-              room >= w(label, Self.labelFont) else { return }
+              fixedWidth != nil || room >= w(label, Self.labelFont) else { return }
         if joined && !first {
             x += 14
         } else if !first {
@@ -278,22 +282,19 @@ struct ChipRow {
         if let pct { DetailsRenderer.gauge(c, x: x, y: bounds.minY + 18, pct: pct, width: gaugeWidth) }
         DetailsRenderer.text(value, Self.valueFont, NSColor(white: 1, alpha: dim ? 0.55 : 1),
                              at: NSPoint(x: vx, y: bounds.minY + 13), maxWidth: room - (vx - x))
-        x += min(room, ceil(max(w(label, Self.labelFont), vx - x + w(value, Self.valueFont))))
+        x += fixedWidth != nil ? room : min(room, ceil(max(w(label, Self.labelFont), vx - x + w(value, Self.valueFont))))
     }
 }
 
 enum StatsRenderer {
-    static func draw(_ c: CGContext, bounds: CGRect, account a: ClaudeAccount?, usage u: AccountUsage?,
+    static func draw(_ c: CGContext, bounds: CGRect, scene: Scene, usage u: AccountUsage?,
                      details d: SessionDetails?, limits l: Limits?, today t: TodayStats.Totals) {
-        var row = ChipRow(c, bounds: bounds, x: bounds.minX + 54)
+        var row = ChipRow(c, bounds: bounds, x: bounds.minX + 78)
         let w = DetailsRenderer.width
 
-        // Who is logged in: follows you when you log out and in with another account.
-        if let a {
-            row.chip(a.plan.isEmpty ? "ACCOUNT" : "ACCOUNT · \(a.plan.uppercased())", a.name)
-        } else {
-            row.chip("ACCOUNT", "logged out", dim: true)
-        }
+        // What Claude is doing right now (replaces the account chip): the mood on top, the detail below.
+        let state = scene.title.trimmingCharacters(in: CharacterSet(charactersIn: ".!")).uppercased()
+        row.chip(state, scene.subtitle, fixedWidth: 104)
 
         // Plan usage: account-wide, so shown even for Claude app sessions.
         if let u {
@@ -322,7 +323,6 @@ enum StatsRenderer {
 
         // Today, every session.
         row.chip("TOKENS TODAY", compactTokens(t.tokens))
-        row.chip("PROMPTS", "\(t.prompts)", joined: true)
         row.chip("SESSIONS", "\(t.sessions)", joined: true)
     }
 
